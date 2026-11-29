@@ -5096,9 +5096,8 @@ function openSaleModal(accountId, positionType, positionName, positionIndex) {
                 <label class="sale-field">
                     <span>Площадка</span>
                     <select id="saleMarketplace" onchange="updateCommission()">
-                        <option value="funpay" selected>Funpay</option>
+                        <option value="avito" selected>Avito</option>
                         <option value="telegram">Telegram</option>
-                        <option value="avito">Avito</option>
                     </select>
                 </label>
             </div>
@@ -5140,10 +5139,14 @@ function syncSalePaymentMethod() {
     const market = document.getElementById('saleMarketplace');
     const button = document.getElementById('saleConfirmBtn');
     if (!pay || !market) return;
+    const keep = market.value === 'telegram' ? 'telegram' : 'avito';
     if (pay.value === 'funpay') {
+        market.innerHTML = '<option value="funpay">Funpay</option>';
         market.value = 'funpay';
         market.disabled = true;
     } else {
+        market.innerHTML = '<option value="avito">Avito</option><option value="telegram">Telegram</option>';
+        market.value = keep;
         market.disabled = false;
     }
     if (button) {
