@@ -152,7 +152,7 @@ async function tick() {
   try {
     const later = findRemind();
     if (later) {
-      if (Date.now() - remindClickedAt > 1000) {
+      if (!remindClickedAt) {
         remindClickedAt = Date.now();
         later.click();
       }

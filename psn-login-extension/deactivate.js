@@ -84,28 +84,52 @@ function clickText(words) {
   const nodes = document.querySelectorAll('button, a, [role="button"]');
   for (const node of nodes) {
     const text = (node.innerText || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const key = 'pshubClick:' + words[0];
+    if (sessionStorage.getItem(key)) return false;
     if (!words.includes(text) || node.disabled) continue;
     const rect = node.getBoundingClientRect();
     if (rect.width < 8 || rect.height < 8) continue;
+    sessionStorage.setItem(key, '1');
     node.click();
     return true;
   }
   return false;
 }
 
+function hashPath() {
+  return (location.hash || '').split('?')[0];
+}
+
 function go(url) {
-  if (location.href.split('?')[0] === url) return;
+  const target = '#' + String(url.split('#')[1] || '').split('?')[0];
+  if (hashPath() === target) return false;
+  const key = 'pshubWent:' + target;
+  if (sessionStorage.getItem(key)) {
+    stop('Деактивация остановлена');
+    return false;
+  }
+  sessionStorage.setItem(key, '1');
   location.assign(url);
+  return true;
 }
 
 let working = false;
 let finished = false;
 const pageOpened = Date.now();
 
+function stop(error) {
+  if (finished) return;
+  finished = true;
+  chrome.runtime.sendMessage({
+    type: 'PSHUB_DEACTIVATE_RESULT',
+    ok: false,
+    error: error || 'Деактивация остановлена'
+  });
+}
+
 async function finish(ok, error) {
   if (finished) return;
   finished = true;
-  await writeState('done', error || '');
   chrome.runtime.sendMessage({ type: 'PSHUB_DEACTIVATE_RESULT', ok, error: error || '' });
 }
 
@@ -119,10 +143,13 @@ async function tick() {
 
     const state = await readState();
     if (state.step === 'done') return;
-    const hash = location.hash || '';
-    if (!['start', 'home', 'signout', 'done'].includes(state.step) && Date.now() - state.at > 40000) {
-      await writeState('signout', state.error || 'Деактивация не прошла');
-      go(SIGNOUT);
+    if (!state.began || Date.now() - state.began > 90000) {
+      stop(state.began ? 'Деактивация не прошла' : '');
+      return;
+    }
+    const hash = hashPath();
+    if (!['start', 'home', 'signout', 'done'].includes(state.step) && state.at && Date.now() - state.at > 25000) {
+      stop(state.error || 'Деактивация не прошла');
       return;
     }
 

@@ -3,6 +3,22 @@ const locks = new Map();
 
 chrome.storage.session.setAccessLevel({ accessLevel: 'TRUSTED_AND_UNTRUSTED_CONTEXTS' }).catch(() => {});
 
+function clearRun() {
+  return chrome.storage.session.remove([
+    'pshubLogin',
+    'pshubLoginTab',
+    'pshubDeactStep',
+    'pshubDeactError',
+    'pshubDeactAt',
+    'pshubDeactBegan',
+    'pshubCrmTab'
+  ]);
+}
+
+chrome.runtime.onInstalled.addListener(() => {
+  clearRun();
+});
+
 function takeLock(tabId, key, ttl) {
   const id = `${tabId}:${key}`;
   const now = Date.now();
@@ -32,7 +48,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       },
       pshubCrmTab: sender.tab?.id || 0,
       pshubDeactStep: 'start',
-      pshubDeactError: ''
+      pshubDeactError: '',
+      pshubDeactBegan: Date.now()
     }).then(() => chrome.storage.session.get('pshubLoginTab'))
       .then(async (data) => {
         const existing = data.pshubLoginTab;
@@ -75,7 +92,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       sendResponse({
         step: data.pshubDeactStep || 'start',
         error: data.pshubDeactError || '',
-        at: Number(data.pshubDeactAt) || Date.now()
+        at: Number(data.pshubDeactAt) || 0,
+        began: Number(data.pshubDeactBegan) || 0
       });
     });
     return true;
@@ -103,7 +121,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           accountId
         })).catch(() => {});
       }
-      chrome.storage.session.remove(['pshubLogin', 'pshubLoginTab', 'pshubDeactStep', 'pshubDeactError', 'pshubCrmTab']);
+      clearRun();
       sendResponse({ ok: true });
     });
     return true;
