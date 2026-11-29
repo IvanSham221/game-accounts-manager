@@ -3747,6 +3747,110 @@ body.dark-theme .burger-btn:hover {
     color: var(--gray);
 }
 
+.deact-pill {
+    display: inline-flex;
+    align-items: center;
+    margin-left: 8px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(239, 68, 68, 0.12);
+    color: #b91c1c;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0;
+    vertical-align: 1px;
+}
+
+.deact-panel {
+    grid-column: 1 / -1;
+    margin-top: 8px;
+    padding: 16px;
+    border-radius: 16px;
+    background: #f8fafc;
+    border: 1px solid var(--panel-border);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.deact-panel-top,
+.deact-actions,
+.deact-date-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.deact-panel-top {
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.deact-kicker {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--gray);
+}
+
+.deact-status {
+    font-size: 1.05rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+}
+
+.deact-status.is-on { color: #047857; }
+.deact-status.is-off { color: #b91c1c; }
+
+.deact-btn {
+    border: 1px solid var(--panel-border);
+    background: #fff;
+    color: var(--dark);
+    border-radius: 999px;
+    padding: 8px 14px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+}
+
+.deact-btn:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.deact-btn-on {
+    background: #fef2f2;
+    color: #b91c1c;
+    border-color: #fecaca;
+}
+
+.deact-btn-auto {
+    background: var(--dark);
+    color: #fff;
+    border-color: transparent;
+}
+
+.deact-date-row {
+    color: var(--gray);
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.deact-date-row[hidden] {
+    display: none;
+}
+
+.deact-date-row input {
+    width: 168px;
+}
+
+body.dark-theme .deact-pill {
+    background: rgba(248, 113, 113, 0.16);
+    color: #fecaca;
+}
+
 .mgr-platforms {
     display: grid;
     grid-template-columns: 1fr 1fr;

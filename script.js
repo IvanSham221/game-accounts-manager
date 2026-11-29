@@ -3044,48 +3044,33 @@ function openAccountEditModal(accountId) {
             </div>
         </div>
 
-        <div style="grid-column: 1 / -1; margin-top: 20px;">
-            <h3 style="margin-bottom: 15px; color: #2d3748; font-size: 1.2rem;">🛑 Деактивация аккаунта:</h3>
-            
-            <div style="display: flex; gap: 15px; align-items: center;">
-                <button id="toggleDeactivationBtn" 
-                        class="btn ${account.deactivated ? 'btn-danger' : 'btn-secondary'}" 
-                        onclick="toggleAccountDeactivation(${account.id})"
-                        style="min-width: 150px;">
-                    ${account.deactivated ? '✅ Активировать' : '🛑 Деактивировать'}
-                </button>
-                <button id="autoDeactivateBtn"
-                        class="btn btn-primary"
-                        onclick="autoDeactivateAccount(${account.id})"
-                        style="min-width: 180px;">
-                    Автодеактивация
-                </button>
-                
-                ${account.deactivated ? `
-                    <div style="flex: 1;">
-                        <label for="deactivationDate" style="display: block; margin-bottom: 8px; font-weight: 600; color: #2d3748;">
-                            Дата деактивации:
-                        </label>
-                        <input type="date" id="deactivationDate" value="${account.deactivationDate || new Date().toISOString().split('T')[0]}" 
-                               class="input" style="width: 200px;">
-                        <button onclick="updateDeactivationDate(${account.id})" 
-                                class="btn btn-small btn-primary" style="margin-left: 10px;">
-                            Обновить
-                        </button>
+        <div class="deact-panel">
+            <div class="deact-panel-top">
+                <div>
+                    <div class="deact-kicker">Консоли</div>
+                    <div id="deactStatus" class="deact-status ${account.deactivated ? 'is-off' : 'is-on'}">
+                        ${account.deactivated
+                            ? `Деактивирован${formatDeactDate(account.deactivationDate) ? ' · ' + formatDeactDate(account.deactivationDate) : ''}`
+                            : 'Активен'}
                     </div>
-                    
-                    <div style="
-                        background: #fef2f2;
-                        color: #dc2626;
-                        padding: 8px 15px;
-                        border-radius: 8px;
-                        border: 1px solid #fecaca;
-                        font-weight: 600;
-                    ">
-                        🛑 Деактивирован
-                        ${account.deactivationDate ? `<br><small>${account.deactivationDate}</small>` : ''}
-                    </div>
-                ` : ''}
+                </div>
+                <div class="deact-actions">
+                    <button id="toggleDeactivationBtn"
+                            class="deact-btn ${account.deactivated ? 'deact-btn-on' : ''}"
+                            onclick="toggleAccountDeactivation(${account.id})">
+                        ${account.deactivated ? 'Активировать' : 'Деактивировать'}
+                    </button>
+                    <button id="autoDeactivateBtn"
+                            class="deact-btn deact-btn-auto"
+                            onclick="autoDeactivateAccount(${account.id})">
+                        Автоматически
+                    </button>
+                </div>
+            </div>
+            <div class="deact-date-row" id="deactDateRow" ${account.deactivated ? '' : 'hidden'}>
+                <span>Дата</span>
+                <input type="date" id="deactivationDate" value="${account.deactivationDate || ''}" class="input">
+                <button type="button" class="deact-btn" onclick="updateDeactivationDate(${account.id})">Сохранить</button>
             </div>
         </div>
         
@@ -3193,6 +3178,27 @@ async function updateGameNameInAccounts(gameId, oldName, newName) {
     return { updatedAccounts, updatedSales };
 }
 
+function formatDeactDate(value) {
+    const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return match ? `${match[3]}.${match[2]}.${match[1]}` : '';
+}
+
+function paintDeactivation(account) {
+    const status = document.getElementById('deactStatus');
+    const row = document.getElementById('deactDateRow');
+    const btn = document.getElementById('toggleDeactivationBtn');
+    const date = formatDeactDate(account?.deactivationDate);
+    if (status) {
+        status.className = 'deact-status ' + (account?.deactivated ? 'is-off' : 'is-on');
+        status.textContent = account?.deactivated ? (date ? `Деактивирован · ${date}` : 'Деактивирован') : 'Активен';
+    }
+    if (row) row.hidden = !account?.deactivated;
+    if (btn) {
+        btn.className = 'deact-btn' + (account?.deactivated ? ' deact-btn-on' : '');
+        btn.textContent = account?.deactivated ? 'Активировать' : 'Деактивировать';
+    }
+}
+
 // Функции для деактивации аккаунта
 function toggleAccountDeactivation(accountId) {
     const accountIndex = accounts.findIndex(acc => acc.id === accountId);
@@ -3212,12 +3218,7 @@ function toggleAccountDeactivation(accountId) {
 
             saveToStorage('accounts', accounts);
 
-            const btn = document.getElementById('toggleDeactivationBtn');
-            if (btn) {
-                btn.className = 'btn btn-danger';
-                btn.textContent = '✅ Активировать';
-            }
-
+            paintDeactivation(accounts[accountIndex]);
             showNotification('Аккаунт деактивирован', 'success');
         }
     } else {
@@ -3233,13 +3234,7 @@ function toggleAccountDeactivation(accountId) {
             
             saveToStorage('accounts', accounts);
             
-            // Обновляем UI в модальном окне
-            const btn = document.getElementById('toggleDeactivationBtn');
-            if (btn) {
-                btn.className = 'btn btn-secondary';
-                btn.textContent = '🛑 Деактивировать';
-            }
-            
+            paintDeactivation(accounts[accountIndex]);
             showNotification('Аккаунт активирован', 'success');
         }
     }
@@ -3264,6 +3259,7 @@ function updateDeactivationDate(accountId) {
     };
     
     saveToStorage('accounts', accounts);
+    paintDeactivation(accounts[accountIndex]);
     showNotification('Дата деактивации обновлена', 'success');
 }
 
@@ -4429,14 +4425,9 @@ function displaySearchResults(accountsList, gameName, options = {}) {
                                     </div>
                                     <button type="button" class="account-login-btn" onclick="event.stopPropagation(); loginPsnAccount(${account.id})">Войти</button>
                                 </div>
-                                <span class="account-simple-game">${account.gameName || 'Свободный'}</span>
+                                <span class="account-simple-game">${account.gameName || 'Свободный'}${account.deactivated ? `<span class="deact-pill">${formatDeactDate(account.deactivationDate) ? 'Деактивирован ' + formatDeactDate(account.deactivationDate) : 'Деактивирован'}</span>` : ''}</span>
                             </div>
                         </div>
-                        ${account.deactivated ? `
-                            <div class="account-simple-badge" style="position:static; background:linear-gradient(135deg,#ef4444,#b91c1c);">
-                                🛑 ${account.deactivationDate || ''}
-                            </div>
-                        ` : ''}
                     </div>
 
                     <div class="mgr-platforms">
@@ -6591,7 +6582,7 @@ function startPsnDeactivation(account) {
         if (!event.data.ok) {
             if (button) {
                 button.disabled = false;
-                button.textContent = 'Автодеактивация';
+                button.textContent = 'Автоматически';
             }
             showNotification('Расширение не открыло вход PlayStation', 'error', 6000);
         } else {
@@ -6613,7 +6604,7 @@ function startPsnDeactivation(account) {
         window.removeEventListener('message', onMessage);
         if (button) {
             button.disabled = false;
-            button.textContent = 'Автодеактивация';
+            button.textContent = 'Автоматически';
         }
         showPsnInstallHint();
     }, 700);
@@ -6624,7 +6615,7 @@ function finishPsnDeactivation(data) {
     if (!data?.ok) {
         if (button) {
             button.disabled = false;
-            button.textContent = 'Автодеактивация';
+            button.textContent = 'Автоматически';
         }
         showNotification(data?.error || 'Деактивация не прошла', 'error', 8000);
         return;
