@@ -1,4 +1,4 @@
-const SIGN_IN = 'https://my.account.sony.com/sonyacct/signin/?service_entity=psn';
+const SIGN_IN = 'https://web.np.playstation.com/api/session/v1/signin?redirect_uri=https%3A%2F%2Fstore.playstation.com%2Fen-us%2F&smcid=web:store';
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === 'PSHUB_LOGIN') {
