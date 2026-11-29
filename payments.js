@@ -9,10 +9,10 @@ const PLATEGA_CRM = {
 
 const PAYMENT_METHOD_LABELS = {
     platega: 'Platega',
-    card_vanya: 'Карта Ваня',
-    card_vadim: 'Карта Вадим',
-    card_hihi: 'Карта Хихи',
-    card_danil: 'Карта Данил',
+    card_vanya: 'Иван',
+    card_vadim: 'Вадим',
+    card_hihi: 'Хихи',
+    card_danil: 'Данил',
     funpay: 'Funpay'
 };
 

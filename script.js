@@ -5138,12 +5138,12 @@ function openSaleModal(accountId, positionType, positionName, positionIndex) {
                 ">Способ оплаты:</label>
                 <select id="salePaymentMethod" class="sale-input" required onchange="syncSalePaymentMethod()"
                         style="width: 100%; padding: 12px; border: 2px solid #e2e8f0; border-radius: 8px; font-size: 16px;">
-                    <option value="platega">Platega — ссылка, данные после оплаты</option>
-                    <option value="card_vanya">Карта Ваня — данные сразу</option>
-                    <option value="card_vadim">Карта Вадим — данные сразу</option>
-                    <option value="card_hihi">Карта Хихи — данные сразу</option>
-                    <option value="card_danil">Карта Данил — данные сразу</option>
-                    <option value="funpay">Funpay — данные сразу</option>
+                    <option value="platega">Platega</option>
+                    <option value="card_vanya">Иван</option>
+                    <option value="card_vadim">Вадим</option>
+                    <option value="card_hihi">Хихи</option>
+                    <option value="card_danil">Данил</option>
+                    <option value="funpay">Funpay</option>
                 </select>
             </div>
             
