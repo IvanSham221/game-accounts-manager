@@ -16,15 +16,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return false;
   }
 
-  if (message?.type === 'PSHUB_LOGIN') {
+  if (message?.type === 'PSHUB_LOGIN' || message?.type === 'PSHUB_DEACTIVATE') {
     const payload = message.payload || {};
+    const mode = message.type === 'PSHUB_DEACTIVATE' ? 'deactivate' : 'login';
     chrome.storage.session.set({
       pshubLogin: {
         login: String(payload.login || ''),
         password: String(payload.password || ''),
         secret: String(payload.secret || ''),
+        mode,
+        accountId: payload.accountId || '',
         createdAt: Date.now()
-      }
+      },
+      pshubCrmTab: sender.tab?.id || 0,
+      pshubDeactStep: 'start',
+      pshubDeactError: ''
     }).then(() => chrome.storage.session.get('pshubLoginTab'))
       .then(async (data) => {
         const existing = data.pshubLoginTab;
@@ -34,14 +40,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             for (const key of locks.keys()) {
               if (key.startsWith(`${existing}:`)) locks.delete(key);
             }
-            await chrome.tabs.update(existing, { url: SIGN_IN, active: true });
+            await chrome.tabs.update(existing, { url: SIGN_IN, active: mode !== 'deactivate' });
             sendResponse({ ok: true });
             return;
           } catch (error) {
             chrome.storage.session.remove('pshubLoginTab');
           }
         }
-        const tab = await chrome.tabs.create({ url: SIGN_IN, active: true });
+        const tab = await chrome.tabs.create({ url: SIGN_IN, active: mode !== 'deactivate' });
         await chrome.storage.session.set({ pshubLoginTab: tab.id });
         sendResponse({ ok: true });
       })
@@ -52,11 +58,30 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === 'PSHUB_LOGIN_GET') {
     chrome.storage.session.get('pshubLogin').then((data) => {
       const creds = data.pshubLogin;
-      if (!creds || Date.now() - Number(creds.createdAt) > 3 * 60 * 1000) {
+      const limit = creds?.mode === 'deactivate' ? 8 * 60 * 1000 : 3 * 60 * 1000;
+      if (!creds || Date.now() - Number(creds.createdAt) > limit) {
         sendResponse(null);
         return;
       }
       sendResponse(creds);
+    });
+    return true;
+  }
+
+  if (message?.type === 'PSHUB_DEACTIVATE_RESULT') {
+    chrome.storage.session.get(['pshubCrmTab', 'pshubLogin']).then((data) => {
+      const crmTab = data.pshubCrmTab;
+      const accountId = data.pshubLogin?.accountId || '';
+      if (crmTab) {
+        Promise.resolve(chrome.tabs.sendMessage(crmTab, {
+          type: 'PSHUB_DEACTIVATE_RESULT',
+          ok: Boolean(message.ok),
+          error: String(message.error || ''),
+          accountId
+        })).catch(() => {});
+      }
+      chrome.storage.session.remove(['pshubLogin', 'pshubLoginTab', 'pshubDeactStep', 'pshubDeactError', 'pshubCrmTab']);
+      sendResponse({ ok: true });
     });
     return true;
   }

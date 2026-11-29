@@ -3195,26 +3195,8 @@ function toggleAccountDeactivation(accountId) {
     const isCurrentlyDeactivated = accounts[accountIndex].deactivated;
     
     if (!isCurrentlyDeactivated) {
-        // Деактивируем
-        if (confirm('Деактивировать этот аккаунт?')) {
-            accounts[accountIndex] = {
-                ...accounts[accountIndex],
-                deactivated: true,
-                deactivationDate: new Date().toISOString().split('T')[0],
-                deactivatedBy: security.getCurrentUser()?.name || 'Неизвестно',
-                deactivatedAt: new Date().toISOString()
-            };
-            
-            saveToStorage('accounts', accounts);
-            
-            // Обновляем UI в модальном окне
-            const btn = document.getElementById('toggleDeactivationBtn');
-            if (btn) {
-                btn.className = 'btn btn-danger';
-                btn.textContent = '✅ Активировать';
-            }
-            
-            showNotification('Аккаунт деактивирован', 'success');
+        if (confirm('Деактивировать консоли на PlayStation? Дата станет сегодняшней, если всё пройдёт.')) {
+            startPsnDeactivation(accounts[accountIndex]);
         }
     } else {
         // Активируем
@@ -6550,6 +6532,99 @@ setInterval(() => {
 // ============================================
 
 // Открытие модального окна с PSN кодом
+function localToday() {
+    const date = new Date();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function startPsnDeactivation(account) {
+    if (!account?.psnLogin || !account.psnPassword) {
+        showNotification('У аккаунта нет логина или пароля', 'warning');
+        return;
+    }
+    const secret = String(account.psnAuthenticator || '').trim();
+    if (!secret || typeof TOTP === 'undefined' || !TOTP.isValidSecret(secret)) {
+        showNotification('Нет ключа 30-секундного кода', 'warning');
+        return;
+    }
+    const button = document.getElementById('toggleDeactivationBtn');
+    if (button) {
+        button.disabled = true;
+        button.textContent = 'Деактивация...';
+    }
+    let answered = false;
+    const onMessage = (event) => {
+        if (event.source !== window || event.data?.type !== 'PSHUB_DEACTIVATE_ACK') return;
+        answered = true;
+        window.removeEventListener('message', onMessage);
+        if (!event.data.ok) {
+            if (button) {
+                button.disabled = false;
+                button.textContent = '🛑 Деактивировать';
+            }
+            showNotification('Расширение не открыло вход PlayStation', 'error', 6000);
+        } else {
+            showNotification('Деактивация идёт в фоне', 'info', 4000);
+        }
+    };
+    window.addEventListener('message', onMessage);
+    window.postMessage({
+        type: 'PSHUB_DEACTIVATE',
+        payload: {
+            login: account.psnLogin,
+            password: account.psnPassword,
+            secret,
+            accountId: account.id
+        }
+    }, '*');
+    setTimeout(() => {
+        if (answered) return;
+        window.removeEventListener('message', onMessage);
+        if (button) {
+            button.disabled = false;
+            button.textContent = '🛑 Деактивировать';
+        }
+        showPsnInstallHint();
+    }, 700);
+}
+
+function finishPsnDeactivation(data) {
+    const button = document.getElementById('toggleDeactivationBtn');
+    if (!data?.ok) {
+        if (button) {
+            button.disabled = false;
+            button.textContent = '🛑 Деактивировать';
+        }
+        showNotification(data?.error || 'Деактивация не прошла', 'error', 8000);
+        return;
+    }
+    const accountIndex = accounts.findIndex((item) => sameId(item.id, data.accountId));
+    if (accountIndex === -1) return;
+    accounts[accountIndex] = {
+        ...accounts[accountIndex],
+        deactivated: true,
+        deactivationDate: localToday(),
+        deactivatedBy: security.getCurrentUser()?.name || 'Неизвестно',
+        deactivatedAt: new Date().toISOString()
+    };
+    saveToStorage('accounts', accounts);
+    const editId = document.getElementById('editAccountId');
+    if (editId && sameId(editId.value, data.accountId)) {
+        openAccountEditModal(accounts[accountIndex].id);
+    }
+    if (typeof displayAccounts === 'function' && document.getElementById('accountsList')) {
+        displayAccounts();
+    }
+    showNotification('Консоли деактивированы, дата обновлена', 'success');
+}
+
+window.addEventListener('message', (event) => {
+    if (event.source !== window || event.data?.type !== 'PSHUB_DEACTIVATE_RESULT') return;
+    finishPsnDeactivation(event.data);
+});
+
 function loginPsnAccount(accountId) {
     const account = accounts.find((item) => sameId(item.id, accountId));
     if (!account) {

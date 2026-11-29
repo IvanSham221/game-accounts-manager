@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PS Hub — вход в PSN",
-  "version": "1.0.9",
+  "version": "1.1.0",
   "description": "Открывает вход PlayStation и вводит логин, пароль и 30-секундный код из CRM.",
   "permissions": ["storage", "tabs"],
   "host_permissions": ["https://*/*", "http://*/*"],
@@ -24,6 +24,16 @@
       "js": ["sony.js"],
       "run_at": "document_idle",
       "all_frames": true
+    },
+    {
+      "matches": [
+        "https://*.sony.com/*",
+        "https://*.sonyentertainmentnetwork.com/*",
+        "https://*.playstation.com/*",
+        "https://*.account.sony.com/*"
+      ],
+      "js": ["deactivate.js"],
+      "run_at": "document_idle"
     }
   ]
 }

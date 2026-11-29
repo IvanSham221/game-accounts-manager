@@ -169,7 +169,9 @@ async function tick() {
 
     if (otpSentAt && !usable(email) && !usable(password) && !otp) {
       loginDone = true;
-      chrome.runtime.sendMessage({ type: 'PSHUB_LOGIN_CLEAR' });
+      if (creds.mode !== 'deactivate') {
+        chrome.runtime.sendMessage({ type: 'PSHUB_LOGIN_CLEAR' });
+      }
       return;
     }
 
