@@ -3709,6 +3709,7 @@ body.dark-theme .burger-btn:hover {
     display: flex;
     align-items: center;
     gap: 8px;
+    flex-wrap: wrap;
 }
 
 .account-simple-login {
@@ -3731,6 +3732,12 @@ body.dark-theme .burger-btn:hover {
     font-weight: 800;
     cursor: pointer;
     flex: 0 0 auto;
+}
+
+.account-deact-btn {
+    background: var(--dark);
+    color: #fff;
+    border-color: transparent;
 }
 
 .account-simple-login:hover {
@@ -6042,7 +6049,10 @@ body.dark-theme .autocomplete-item div {
 .position-main-btn.held {
     background: linear-gradient(135deg, #f59e0b, #d97706);
     border-radius: 12px;
-    min-width: 52px;
+    min-width: 76px;
+    height: auto;
+    min-height: 42px;
+    padding: 4px 8px;
 }
 
 .position-hold-min {
@@ -6050,6 +6060,10 @@ body.dark-theme .autocomplete-item div {
     font-weight: 800;
     letter-spacing: 0;
     opacity: 0.95;
+    max-width: 84px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .position-main-btn:hover {

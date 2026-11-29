@@ -877,7 +877,10 @@ document.addEventListener('DOMContentLoaded', function() {
             } catch (_) {}
         }).catch(() => {});
     }
-    Promise.all(refresh).then(() => renderCurrentPage(currentPage));
+    Promise.all(refresh).then(() => {
+        renderCurrentPage(currentPage);
+        restoreManagerSearch();
+    });
 
      // Скрываем кнопку статистики при загрузке
     const statsBtn = document.getElementById('showStatsBtn');
@@ -979,6 +982,7 @@ function initApp() {
         // Продажи будут загружены при поиске
         setTimeout(() => {
             initPage(currentPage);
+            restoreManagerSearch();
         }, 500);
     }
     
@@ -2687,6 +2691,7 @@ function displayAccounts(accountsToShow = accounts) {
             
             <div class="account-actions">
                 <button class="btn btn-primary btn-small" onclick="loginPsnAccount(${account.id})">Войти</button>
+                <button class="btn btn-primary btn-small" onclick="autoDeactivateAccount(${account.id})">Автодеактивация</button>
                 <button class="btn btn-primary btn-small" onclick="editAccount(${account.id})">✏️ Редактировать</button>
                 <button class="btn btn-danger btn-small" onclick="deleteAccount(${account.id})">🗑️ Удалить</button>
             </div>
@@ -2749,6 +2754,7 @@ function displayFreeAccounts() {
             
             <div class="account-actions">
                 <button class="btn btn-primary btn-small" onclick="loginPsnAccount(${account.id})">Войти</button>
+                <button class="btn btn-primary btn-small" onclick="autoDeactivateAccount(${account.id})">Автодеактивация</button>
                 <button class="btn btn-success btn-small" onclick="attachGameToAccount(${account.id})">🎮 Привязать игру</button>
                 <button class="btn btn-primary btn-small" onclick="editAccount(${account.id})">✏️ Редактировать</button>
                 <button class="btn btn-danger btn-small" onclick="deleteAccount(${account.id})">🗑️ Удалить</button>
@@ -3823,12 +3829,36 @@ async function searchByGame(silent = false) {
     updateToggleButtonUI();
     displaySearchResults(gameAccounts, foundGame.name);
     
-    // Показываем ТОЧНОЕ название игры в поле поиска
     searchInput.value = foundGame.name;
+    rememberManagerSearch(foundGame.name);
     
     if (gameAccounts.length === 0 && !silent) {
         showNotification(`По игре "${foundGame.name}" не найдено аккаунтов`, 'info');
     }
+}
+
+function rememberManagerSearch(term) {
+    const value = String(term || '').trim();
+    if (!value || value === 'Все аккаунты') return;
+    try { localStorage.setItem('managerLastGame', value); } catch (error) {}
+}
+
+function restoreManagerSearch() {
+    if (window.__restoredManagerSearch) return;
+    if (!window.location.pathname.includes('manager.html')) return;
+    if (!games.length) return;
+    if (new URLSearchParams(window.location.search).get('login')) return;
+    const input = document.getElementById('managerGameSearch');
+    if (!input || input.value.trim()) {
+        window.__restoredManagerSearch = true;
+        return;
+    }
+    let saved = '';
+    try { saved = localStorage.getItem('managerLastGame') || ''; } catch (error) {}
+    if (!saved) return;
+    window.__restoredManagerSearch = true;
+    input.value = saved;
+    searchByGame(true);
 }
 
 // ============================================
@@ -4246,10 +4276,21 @@ function holdMinutesLeft(hold) {
     return Math.max(1, left || 1);
 }
 
+function holdOwner(hold) {
+    return String(hold?.soldByName || hold?.soldBy || '').trim();
+}
+
+function holdLabel(hold) {
+    const who = holdOwner(hold);
+    const minutes = holdMinutesLeft(hold) + ' мин';
+    return who ? who + ' · ' + minutes : minutes;
+}
+
 function paintHoldMinutes() {
     document.querySelectorAll('[data-hold-until]').forEach((node) => {
         const left = Math.max(1, Math.ceil((Number(node.dataset.holdUntil) - Date.now()) / 60000));
-        const label = left + ' мин';
+        const who = node.dataset.holdWho || '';
+        const label = who ? who + ' · ' + left + ' мин' : left + ' мин';
         if (node.textContent !== label) node.textContent = label;
     });
 }
@@ -4439,6 +4480,7 @@ function displaySearchResults(accountsList, gameName, options = {}) {
                                         ${account.psnLogin}
                                     </div>
                                     <button type="button" class="account-login-btn" onclick="event.stopPropagation(); loginPsnAccount(${account.id})">Войти</button>
+                                    <button type="button" class="account-login-btn account-deact-btn" onclick="event.stopPropagation(); autoDeactivateAccount(${account.id})">Автодеактивация</button>
                                 </div>
                                 <span class="account-simple-game">${account.gameName || 'Свободный'}${account.deactivated ? `<span class="deact-pill">${formatDeactDate(account.deactivationDate) ? 'Деактивирован ' + formatDeactDate(account.deactivationDate) : 'Деактивирован'}</span>` : ''}</span>
                             </div>
@@ -7863,9 +7905,9 @@ function generatePositionsHTML(account, positionType, positionName, positionLabe
         return `
             <div class="position-single ${soldClass} ${heldClass} ${adminClass}" 
                  onclick="handlePositionClick(${account.id}, '${positionType}', '${positionName}', ${positionNumber})"
-                 title="${isSold ? `Продано: ${displayDate}${saleInfo.soldByName ? '\nМенеджер: ' + saleInfo.soldByName : ''}` : isHeld ? `Ждёт оплату ещё ${holdMinutesLeft(holdInfo)} мин` : 'Свободно'}">
+                 title="${isSold ? `Продано: ${displayDate}${saleInfo.soldByName ? '\nМенеджер: ' + saleInfo.soldByName : ''}` : isHeld ? `${holdLabel(holdInfo).replace(/"/g, '')}` : 'Свободно'}">
                 ${positionNumber}
-                ${isHeld ? `<span class="position-hold-min" data-hold-until="${Number(holdInfo.expiresAt)}">${holdMinutesLeft(holdInfo)} мин</span>` : ''}
+                ${isHeld ? `<span class="position-hold-min" data-hold-until="${Number(holdInfo.expiresAt)}" data-hold-who="${holdOwner(holdInfo).replace(/"/g, '')}">${holdLabel(holdInfo)}</span>` : ''}
                 ${isSold ? `
                     <div class="position-sale-info">
                         <div class="position-sale-date">${displayDate}</div>
@@ -12312,8 +12354,8 @@ function generateSimplePositionButtons(account, positionType, positionName, posi
                     <div class="position-slot">
                         <button class="position-main-btn held"
                                 onclick="handlePositionClick(${account.id}, '${positionType}', '${positionName}', ${i})"
-                                title="${positionName} · ждёт оплату ещё ${holdMinutesLeft(holdInfo)} мин">
-                            ${i}<small class="position-hold-min" data-hold-until="${Number(holdInfo.expiresAt)}">${holdMinutesLeft(holdInfo)} мин</small>
+                                title="${positionName} · ${holdLabel(holdInfo).replace(/"/g, '')}">
+                            ${i}<small class="position-hold-min" data-hold-until="${Number(holdInfo.expiresAt)}" data-hold-who="${holdOwner(holdInfo).replace(/"/g, '')}">${holdLabel(holdInfo)}</small>
                         </button>
                     </div>
                 </div>
