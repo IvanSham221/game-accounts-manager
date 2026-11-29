@@ -75,9 +75,11 @@ function settled() {
   return pageText().length > 80;
 }
 
-function errorBanner() {
+function alreadyUsed() {
   const text = pageText();
-  return /не удалось|unable to deactivate|cannot deactivate|already deactivated|уже деактив/.test(text);
+  return /function once every 6 months/.test(text)
+    || /функци.{0,80}раз в 6 месяц/.test(text)
+    || /использовать только раз в 6 месяц/.test(text);
 }
 
 function clickText(words) {
@@ -188,6 +190,15 @@ async function tick() {
       return;
     }
 
+    if (state.step === 'yes' || state.step === 'result') {
+      if (alreadyUsed()) {
+        clickText(['no', 'нет']);
+        await writeState('signout', 'Аккаунт уже деактивирован');
+        go(SIGNOUT);
+        return;
+      }
+    }
+
     if (state.step === 'yes') {
       if (!hash.includes('/deactivate')) {
         go(CONFIRM);
@@ -200,7 +211,7 @@ async function tick() {
     }
 
     if (state.step === 'result') {
-      if (errorBanner()) {
+      if (/не удалось|unable to deactivate|cannot deactivate|уже деактив/.test(pageText())) {
         await writeState('signout', 'Деактивация не прошла');
         go(SIGNOUT);
         return;
@@ -227,8 +238,12 @@ async function tick() {
         go(SIGNOUT);
         return;
       }
-      clickText(['sign out', 'выйти', 'выход']);
-      await finish(!state.error, state.error);
+      if (!settled()) return;
+      if (!sessionStorage.getItem('pshubSignoutAt')) sessionStorage.setItem('pshubSignoutAt', String(Date.now()));
+      if (clickText(['sign out', 'выйти', 'выход', 'ok', 'ок'])) return;
+      if (Date.now() - Number(sessionStorage.getItem('pshubSignoutAt')) > 4000) {
+        await finish(!state.error, state.error);
+      }
     }
   } finally {
     working = false;
