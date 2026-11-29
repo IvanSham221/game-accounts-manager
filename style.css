@@ -1362,7 +1362,109 @@ h3 {
 }
 
 #saleModal .modal-content {
-    max-width: 460px;
+    max-width: 420px;
+    padding: 22px 22px 18px;
+}
+
+.sale-sheet {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding-top: 4px;
+}
+
+.sale-sheet-title {
+    margin-top: -8px;
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    line-height: 1.15;
+    color: var(--dark);
+}
+
+.sale-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.sale-field span,
+.sale-sheet-more summary {
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--gray);
+}
+
+.sale-sheet input,
+.sale-sheet select {
+    width: 100%;
+    border: 1px solid var(--panel-border);
+    background: var(--light);
+    color: var(--dark);
+    border-radius: 14px;
+    padding: 12px 14px;
+    font: inherit;
+    font-weight: 700;
+    outline: none;
+}
+
+.sale-sheet input:focus,
+.sale-sheet select:focus {
+    border-color: var(--primary);
+}
+
+.sale-sheet select:disabled {
+    opacity: 0.65;
+}
+
+#salePrice {
+    font-size: 28px;
+    text-align: center;
+    letter-spacing: -0.04em;
+    padding: 14px;
+}
+
+.sale-sheet-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+}
+
+.sale-sheet-fee {
+    margin: -4px 0 0;
+    color: var(--gray);
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.sale-sheet-fee b {
+    color: var(--dark);
+    font-weight: 800;
+}
+
+.sale-sheet-more {
+    border-top: 1px solid var(--panel-border);
+    padding-top: 10px;
+}
+
+.sale-sheet-more summary {
+    cursor: pointer;
+    list-style: none;
+}
+
+.sale-sheet-more summary::-webkit-details-marker {
+    display: none;
+}
+
+.sale-sheet-more[open] summary {
+    margin-bottom: 10px;
+}
+
+.sale-sheet-more .sale-sheet-row {
+    margin-bottom: 10px;
 }
 
 .pay-sheet {

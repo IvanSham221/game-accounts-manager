@@ -5065,177 +5065,59 @@ function openSaleModal(accountId, positionType, positionName, positionIndex) {
     const moscowTime = getSimpleMoscowDateTime();
     const currentDate = moscowTime.date;
     const currentTime = moscowTime.time;
-    
-    const currentUser = security.getCurrentUser();
-    const isAdmin = currentUser && currentUser.role === 'admin';
-    
+
+    const saleText = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[ch]));
     const modalContent = document.getElementById('saleModalContent');
     modalContent.innerHTML = `
-        <h2 style="margin-bottom: 25px; color: #2d3748; text-align: center;">
-            <span style="display: inline-block; margin-right: 10px;">💰</span>
-            Оформить продажу
-        </h2>
-        
-        <div class="sale-info" style="
-            background: #f8fafc;
-            padding: 20px;
-            border-radius: 10px;
-            margin-bottom: 25px;
-            border: 1px solid #e2e8f0;
-        ">
-            <div class="sale-info-item" style="display: flex; justify-content: space-between; margin-bottom: 10px;">
-                <strong style="color: #64748b;">Аккаунт:</strong>
-                <span style="font-weight: 600; color: #1e293b;">${account.psnLogin}</span>
-            </div>
-            <div class="sale-info-item" style="display: flex; justify-content: space-between; margin-bottom: 10px;">
-                <strong style="color: #64748b;">Игра:</strong>
-                <span style="font-weight: 600; color: #1e293b;">${account.gameName}</span>
-            </div>
-            <div class="sale-info-item" style="display: flex; justify-content: space-between; margin-bottom: 10px;">
-                <strong style="color: #64748b;">Позиция:</strong>
-                <span style="
-                    font-weight: 600; 
-                    color: white;
-                    background: linear-gradient(135deg, #4361ee 0%, #3a56d4 100%);
-                    padding: 6px 15px;
-                    border-radius: 20px;
-                    font-size: 0.9em;
-                ">${positionName}</span>
-            </div>
-            <div class="sale-info-item" style="display: flex; justify-content: space-between;">
-                <strong style="color: #64748b;">Менеджер:</strong>
-                <span style="font-weight: 600; color: #1e293b;">
-                    ${currentUser ? currentUser.name : 'Неизвестно'}
-                    ${currentUser && currentUser.role === 'admin' ? ' 👑' : ' 👷'}
-                </span>
-            </div>
-            <!-- Добавим индикатор часового пояса -->
-            <div style="margin-top: 10px; font-size: 0.85em; color: #10b981; text-align: center; border-top: 1px dashed #e2e8f0; padding-top: 10px;">
-                ⏰ Московское время (UTC+3)
-            </div>
-        </div>
-        
-        <div class="sale-form" style="display: grid; gap: 20px;">
-            <div>
-                <label for="salePrice" style="
-                    display: block;
-                    margin-bottom: 8px;
-                    font-weight: 600;
-                    color: #2d3748;
-                ">Цена продажи (₽):</label>
-                <input type="number" id="salePrice" class="sale-input" 
-                       placeholder="Введите цену" required 
-                       style="font-size: 18px; font-weight: 600; text-align: center; width: 100%; padding: 12px; border: 2px solid #e2e8f0; border-radius: 8px;"
-                       oninput="updateCommission()">
+        <div class="sale-sheet">
+            <div class="pay-sheet-kicker">${saleText(positionName)}</div>
+            <div class="sale-sheet-title">${saleText(account.gameName)}</div>
+            <div class="pay-sheet-meta">${saleText(account.psnLogin)}</div>
+
+            <label class="sale-field">
+                <span>Сумма</span>
+                <input type="number" id="salePrice" inputmode="numeric" placeholder="0" oninput="updateCommission()">
+            </label>
+
+            <div class="sale-sheet-row">
+                <label class="sale-field">
+                    <span>Оплата</span>
+                    <select id="salePaymentMethod" onchange="syncSalePaymentMethod()">
+                        <option value="platega">Platega</option>
+                        <option value="card_vanya">Иван</option>
+                        <option value="card_vadim">Вадим</option>
+                        <option value="card_hihi">Хихи</option>
+                        <option value="card_danil">Данил</option>
+                        <option value="funpay">Funpay</option>
+                    </select>
+                </label>
+                <label class="sale-field">
+                    <span>Площадка</span>
+                    <select id="saleMarketplace" onchange="updateCommission()">
+                        <option value="funpay" selected>Funpay</option>
+                        <option value="telegram">Telegram</option>
+                        <option value="avito">Avito</option>
+                    </select>
+                </label>
             </div>
 
-            <div>
-                <label for="salePaymentMethod" style="
-                    display: block;
-                    margin-bottom: 8px;
-                    font-weight: 600;
-                    color: #2d3748;
-                ">Способ оплаты:</label>
-                <select id="salePaymentMethod" class="sale-input" required onchange="syncSalePaymentMethod()"
-                        style="width: 100%; padding: 12px; border: 2px solid #e2e8f0; border-radius: 8px; font-size: 16px;">
-                    <option value="platega">Platega</option>
-                    <option value="card_vanya">Иван</option>
-                    <option value="card_vadim">Вадим</option>
-                    <option value="card_hihi">Хихи</option>
-                    <option value="card_danil">Данил</option>
-                    <option value="funpay">Funpay</option>
-                </select>
-            </div>
-            
-            <div>
-                <label for="saleMarketplace" style="
-                    display: block;
-                    margin-bottom: 8px;
-                    font-weight: 600;
-                    color: #2d3748;
-                ">Площадка продажи:</label>
-                <select id="saleMarketplace" class="sale-input" required onchange="updateCommission()"
-                        style="width: 100%; padding: 12px; border: 2px solid #e2e8f0; border-radius: 8px; font-size: 16px;">
-                    <option value="funpay" selected>Funpay (комиссия 3%)</option>
-                    <option value="telegram">Telegram (без комиссии)</option>
-                    <option value="avito">Avito (без комиссии)</option>
-                </select>
-            </div>
-            
-            <div id="commissionInfo" style="
-                display: none;
-                background: #fef3c7;
-                padding: 15px;
-                border-radius: 10px;
-                border: 1px solid #fbbf24;
-                margin-bottom: 15px;
-                transition: all 0.3s ease;
-            ">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                    <strong style="color: #92400e;">💰 Комиссия Funpay (3%):</strong>
-                    <span id="commissionAmount" style="font-weight: 700; color: #dc2626;">0 ₽</span>
+            <p id="commissionInfo" class="sale-sheet-fee" style="display:none;">К получению <b id="finalAmount">0 ₽</b> · комиссия <span id="commissionAmount">0 ₽</span></p>
+
+            <details class="sale-sheet-more">
+                <summary>Дата и примечание</summary>
+                <div class="sale-sheet-row">
+                    <input type="date" id="saleDate" value="${currentDate}">
+                    <input type="time" id="saleTime" value="${currentTime}">
                 </div>
-                <div style="display: flex; justify-content: space-between; align-items: center;">
-                    <strong style="color: #92400e;">✅ Сумма к получению (после комиссии):</strong>
-                    <span id="finalAmount" style="font-weight: 700; color: #16a34a; font-size: 1.1em;">0 ₽</span>
-                </div>
-                <div style="margin-top: 8px; font-size: 0.85em; color: #92400e;">
-                    <small>Комиссия вычитается автоматически и записывается в базу</small>
-                </div>
+                <input type="text" id="saleNotes" placeholder="Необязательно">
+            </details>
+
+            <div class="pay-sheet-actions">
+                <button type="button" class="pay-sheet-btn-quiet" onclick="closeSaleModal()">Закрыть</button>
+                <button type="button" class="pay-sheet-btn-primary" id="saleConfirmBtn" onclick="confirmSaleAndShowData()">Создать ссылку</button>
             </div>
-            
-            <div class="datetime-group" style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px;">
-                <div>
-                    <label for="saleDate" style="
-                        display: block;
-                        margin-bottom: 8px;
-                        font-weight: 600;
-                        color: #2d3748;
-                    ">Дата продажи:</label>
-                    <input type="date" id="saleDate" class="sale-input" value="${currentDate}"
-                           style="width: 100%; padding: 12px; border: 2px solid #e2e8f0; border-radius: 8px;">
-                </div>
-                <div>
-                    <label for="saleTime" style="
-                        display: block;
-                        margin-bottom: 8px;
-                        font-weight: 600;
-                        color: #2d3748;
-                    ">Время продажи:</label>
-                    <input type="time" id="saleTime" class="sale-input" value="${currentTime}"
-                           style="width: 100%; padding: 12px; border: 2px solid #e2e8f0; border-radius: 8px;">
-                </div>
-            </div>
-            
-            <div>
-                <label for="saleNotes" style="
-                    display: block;
-                    margin-bottom: 8px;
-                    font-weight: 600;
-                    color: #2d3748;
-                ">Примечания:</label>
-                <input type="text" id="saleNotes" class="sale-input" 
-                       placeholder="Дополнительная информация (необязательно)"
-                       style="width: 100%; padding: 12px; border: 2px solid #e2e8f0; border-radius: 8px;">
-            </div>
-        </div>
-        
-        <div class="sale-buttons" style="
-            display: flex;
-            gap: 15px;
-            margin-top: 30px;
-            padding-top: 20px;
-            border-top: 1px solid #e2e8f0;
-        ">
-            <button class="btn btn-secondary" onclick="closeSaleModal()" 
-                    style="flex: 1; padding: 14px; background: #64748b; color: white; border: none; border-radius: 8px; font-weight: 600; cursor: pointer;">
-                Отмена
-            </button>
-            <button class="btn btn-success" id="saleConfirmBtn" onclick="confirmSaleAndShowData()"
-                    style="flex: 2; padding: 14px; background: #10b981; color: white; border: none; border-radius: 8px; font-weight: 600; cursor: pointer;">
-                <span style="margin-right: 8px;">🔗</span>
-                Создать ссылку
-            </button>
         </div>
     `;
     
@@ -5261,9 +5143,7 @@ function syncSalePaymentMethod() {
         market.disabled = false;
     }
     if (button) {
-        button.innerHTML = pay.value === 'platega'
-            ? '<span style="margin-right: 8px;">🔗</span>Создать ссылку'
-            : '<span style="margin-right: 8px;">✅</span>Подтвердить продажу';
+        button.textContent = pay.value === 'platega' ? 'Создать ссылку' : 'Продать';
     }
     if (typeof updateCommission === 'function') updateCommission();
 }
@@ -7164,18 +7044,12 @@ function updateCommission() {
         const commissionData = calculateFPCommission(price);
         
         // Обновляем отображение
-        document.getElementById('commissionAmount').textContent = 
-            `-${commissionData.commission} ₽`;
-        document.getElementById('finalAmount').textContent = 
+        document.getElementById('commissionAmount').textContent =
+            `${commissionData.commission} ₽`;
+        document.getElementById('finalAmount').textContent =
             `${commissionData.final} ₽`;
-        
-        // Подсвечиваем поле цены
-        priceInput.style.borderColor = '#fbbf24';
-        priceInput.style.boxShadow = '0 0 0 3px rgba(251, 191, 36, 0.1)';
     } else {
         commissionInfo.style.display = 'none';
-        priceInput.style.borderColor = '';
-        priceInput.style.boxShadow = '';
     }
 }
 
