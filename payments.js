@@ -2,6 +2,7 @@
 const PLATEGA_CRM = {
     linkUrl: 'https://pshubstore.ru/crm-link.php',
     statusUrl: 'https://pshubstore.ru/crm-status.php',
+    cancelUrl: 'https://pshubstore.ru/crm-cancel.php',
     key: 'pshub_crm_7kQ2mN4vR8wL3pX9cH6dF1sA',
     holdMs: 30 * 60 * 1000
 };
@@ -62,6 +63,34 @@ function marketLabel(code) {
 function moneyLabel(value) {
     const number = Number(value) || 0;
     return number.toLocaleString('ru-RU', { maximumFractionDigits: 0 }) + ' ₽';
+}
+
+function escHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+    }[ch]));
+}
+
+function renderPayLinkSheet(url, description, price, marketplace, reserved) {
+    const note = reserved
+        ? 'Ссылка уже в буфере. Слот жёлтый 30 минут, данные откроются после оплаты.'
+        : 'Ссылка уже в буфере. Слот не зарезервировался — обнови страницу и проверь, не занят ли он.';
+    return `
+        <div class="pay-sheet">
+            <div class="pay-sheet-kicker">Ссылка готова</div>
+            <div class="pay-sheet-price">${escHtml(moneyLabel(price))}</div>
+            <div class="pay-sheet-meta">${escHtml(description)} · ${escHtml(marketLabel(marketplace))}</div>
+            <div class="pay-sheet-link">
+                <input id="plategaLinkField" readonly value="${escHtml(url)}">
+                <button type="button" id="plategaCopyAgain">Копировать</button>
+            </div>
+            <p class="pay-sheet-note">${note}</p>
+        </div>
+    `;
 }
 
 async function copyPaymentLink(text) {
@@ -179,24 +208,130 @@ async function startPlategaSale(ctx) {
     await copyPaymentLink(created.url);
     const box = document.getElementById('saleModalContent');
     if (box) {
-        box.innerHTML = `
-            <h2 style="text-align:center;margin-bottom:12px;">Ссылка на оплату</h2>
-            <p style="text-align:center;color:#64748b;margin-bottom:14px;">${description} · ${moneyLabel(ctx.price)} · ${marketLabel(ctx.marketplace)}</p>
-            <input id="plategaLinkField" readonly value="${created.url.replace(/"/g, '&quot;')}" style="width:100%;padding:12px;border:2px solid #e2e8f0;border-radius:8px;font-size:14px;">
-            <p style="margin:12px 0;color:#92400e;font-size:14px;">${reserved
-                ? 'Ссылка уже скопирована. Позиция жёлтая 30 минут, данные откроются после оплаты.'
-                : 'Ссылка уже скопирована. Позиция не зарезервировалась — обнови страницу и проверь, не занята ли она.'}</p>
-            <button type="button" class="btn btn-success" id="plategaCopyAgain" style="width:100%;padding:14px;">Скопировать ещё раз</button>
-        `;
-        document.getElementById('plategaCopyAgain').onclick = async () => {
-            await copyPaymentLink(created.url);
-            showNotification('Ссылка скопирована', 'success');
-        };
+        box.innerHTML = renderPayLinkSheet(created.url, description, ctx.price, ctx.marketplace, reserved);
+        const copyButton = document.getElementById('plategaCopyAgain');
+        if (copyButton) {
+            copyButton.onclick = async () => {
+                const ok = await copyPaymentLink(created.url);
+                copyButton.textContent = ok ? 'Скопировано' : 'Не вышло';
+                setTimeout(() => { copyButton.textContent = 'Копировать'; }, 1400);
+            };
+        }
     }
-    showNotification('Ссылка скопирована', 'success');
     refreshOpenSearch();
 }
 window.startPlategaSale = startPlategaSale;
+
+function renderHoldSheet(hold) {
+    const minutes = Math.max(1, Math.ceil((Number(hold.expiresAt) - Date.now()) / 60000));
+    const who = hold.soldByName || hold.soldBy || 'менеджер';
+    const title = `${hold.gameName || ''} ${hold.positionName || ''}`.trim();
+    return `
+        <div class="pay-sheet">
+            <div class="pay-sheet-kicker">Ждёт оплату</div>
+            <div class="pay-sheet-price">${escHtml(moneyLabel(hold.price))}</div>
+            <div class="pay-sheet-meta">${escHtml(title)} · ${escHtml(marketLabel(hold.marketplace))} · ${escHtml(who)}</div>
+            <p class="pay-sheet-note">Слот занят ещё около ${minutes} мин. Если отменить, ссылка перестанет принимать оплату, а позиция снова станет свободной.</p>
+            <div class="pay-sheet-actions">
+                <button type="button" class="pay-sheet-btn-quiet" id="keepHoldBtn">Оставить</button>
+                <button type="button" class="pay-sheet-btn-danger" id="cancelHoldBtn">Отменить</button>
+            </div>
+        </div>
+    `;
+}
+
+function openPaymentHold(hold) {
+    const box = document.getElementById('saleModalContent');
+    if (!box || !hold) return;
+    box.innerHTML = renderHoldSheet(hold);
+    const keep = document.getElementById('keepHoldBtn');
+    const cancel = document.getElementById('cancelHoldBtn');
+    if (keep) keep.onclick = () => closeAnyModal('saleModal');
+    if (cancel) cancel.onclick = () => cancelPaymentHold(hold);
+    openModal('saleModal');
+}
+window.openPaymentHold = openPaymentHold;
+
+async function releaseHold(hold) {
+    const ref = firebase.database().ref('paymentHolds/' + hold.id);
+    await ref.transaction((current) => {
+        if (!current || current.status !== 'pending') return current;
+        return Object.assign({}, current, { status: 'canceled', canceledAt: Date.now() });
+    });
+    window.paymentHolds = (window.paymentHolds || []).map((item) => {
+        return item.id === hold.id ? Object.assign({}, item, { status: 'canceled' }) : item;
+    });
+    refreshOpenSearch();
+}
+
+async function cancelPaymentHold(hold) {
+    const button = document.getElementById('cancelHoldBtn');
+    if (button) {
+        button.disabled = true;
+        button.textContent = 'Отменяю…';
+    }
+    let data = null;
+    try {
+        const response = await fetch(PLATEGA_CRM.cancelUrl, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Crm-Key': PLATEGA_CRM.key
+            },
+            body: JSON.stringify({ order: hold.orderId }),
+            signal: AbortSignal.timeout(15000)
+        });
+        const raw = await response.text();
+        try {
+            data = JSON.parse(raw);
+        } catch (parseError) {
+            throw new Error(response.status === 404
+                ? 'На сайт ещё не залит crm-cancel.php. Слот оставлен жёлтым, ссылка пока работает.'
+                : 'Сайт не подтвердил отмену');
+        }
+        if (!response.ok || !data.ok) {
+            throw new Error(data.error || 'Не удалось отменить ссылку');
+        }
+    } catch (error) {
+        const timedOut = error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+        const message = timedOut
+            ? 'Сайт не ответил. Слот оставлен жёлтым, ссылка пока работает.'
+            : (error.message || 'Не удалось отменить ссылку');
+        if (button) {
+            button.disabled = false;
+            button.textContent = 'Отменить';
+        }
+        setSaleModalStatus(message, true);
+        return;
+    }
+
+    try {
+        await releaseHold(hold);
+    } catch (error) {
+        setSaleModalStatus('Ссылка уже не примет оплату, но слот не освободился. Нажми отмену ещё раз.', true);
+        if (button) {
+            button.disabled = false;
+            button.textContent = 'Отменить';
+        }
+        return;
+    }
+
+    const box = document.getElementById('saleModalContent');
+    if (box) {
+        box.innerHTML = `
+            <div class="pay-sheet">
+                <div class="pay-sheet-kicker">Отменено</div>
+                <div class="pay-sheet-price">${escHtml(moneyLabel(hold.price))}</div>
+                <p class="pay-sheet-note">Ссылка больше не принимает оплату. Позиция снова свободна.</p>
+                <div class="pay-sheet-actions">
+                    <button type="button" class="pay-sheet-btn-primary" id="closeCanceledHold">Закрыть</button>
+                </div>
+            </div>
+        `;
+        const closeButton = document.getElementById('closeCanceledHold');
+        if (closeButton) closeButton.onclick = () => closeAnyModal('saleModal');
+    }
+}
 
 function refreshOpenSearch() {
     const cached = window.lastPositionSearch;

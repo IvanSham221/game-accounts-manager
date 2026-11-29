@@ -1362,7 +1362,112 @@ h3 {
 }
 
 #saleModal .modal-content {
-    max-width: 500px;
+    max-width: 460px;
+}
+
+.pay-sheet {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 8px 4px 2px;
+}
+
+.pay-sheet-kicker {
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--gray);
+}
+
+.pay-sheet-price {
+    font-size: 42px;
+    font-weight: 800;
+    letter-spacing: -0.045em;
+    line-height: 0.95;
+    color: var(--dark);
+}
+
+.pay-sheet-meta {
+    margin-top: -6px;
+    color: var(--gray);
+    font-weight: 600;
+    font-size: 15px;
+}
+
+.pay-sheet-link {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 6px 6px 14px;
+    border-radius: 16px;
+    background: var(--light);
+    border: 1px solid var(--panel-border);
+}
+
+.pay-sheet-link input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--dark);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.pay-sheet-link button,
+.pay-sheet-actions button {
+    border: 0;
+    border-radius: 12px;
+    padding: 12px 16px;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.pay-sheet-link button,
+.pay-sheet-btn-primary {
+    background: var(--dark);
+    color: var(--light);
+}
+
+.pay-sheet-link button:hover,
+.pay-sheet-btn-primary:hover,
+.pay-sheet-btn-danger:hover {
+    filter: brightness(1.08);
+}
+
+.pay-sheet-note {
+    color: var(--gray);
+    font-size: 14px;
+    line-height: 1.45;
+}
+
+.pay-sheet-actions {
+    display: flex;
+    gap: 10px;
+}
+
+.pay-sheet-actions button {
+    flex: 1;
+}
+
+.pay-sheet-btn-quiet {
+    background: transparent;
+    color: var(--gray);
+    border: 1px solid var(--panel-border);
+}
+
+.pay-sheet-btn-danger {
+    background: #b91c1c;
+    color: #fff;
+}
+
+.pay-sheet-btn-danger:disabled {
+    opacity: 0.7;
+    cursor: default;
 }
 
 .sale-info {

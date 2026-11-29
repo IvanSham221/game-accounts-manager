@@ -5041,7 +5041,8 @@ function generatePositionButtons(account, positionType, positionName, positionLa
 function handlePositionClick(accountId, positionType, positionName, positionIndex) {
     const held = getPositionHold(accountId, positionType, positionIndex);
     if (held) {
-        showNotification('Позиция ждёт оплату Platega. Пока её нельзя продать.', 'warning');
+        if (typeof window.openPaymentHold === 'function') window.openPaymentHold(held);
+        else showNotification('Позиция ждёт оплату Platega. Пока её нельзя продать.', 'warning');
         return;
     }
     const existingSale = getPositionSaleInfo(accountId, positionType, positionIndex);
