@@ -4239,6 +4239,13 @@ function clearSearchFields() {
 // СИСТЕМА ПРОДАЖ
 // ============================================
 
+function getPositionHold(accountId, positionType, positionIndex) {
+    if (typeof window.findPaymentHold === 'function') {
+        return window.findPaymentHold(accountId, positionType, positionIndex);
+    }
+    return null;
+}
+
 function getPositionSaleInfo(accountId, positionType, positionIndex) {
     // Ищем продажу с правильными параметрами, которая НЕ пересажена
     return sales.find(sale => {
@@ -4281,6 +4288,7 @@ function debugPositionSales(accountId, positionType, positionIndex) {
 // ОТОБРАЖЕНИЕ РЕЗУЛЬТАТОВ ПОИСКА
 // ============================================================
 function displaySearchResults(accountsList, gameName, options = {}) {
+    window.lastPositionSearch = { accounts: accountsList, title: gameName };
     const resultsContainer = document.getElementById('searchResults');
     const animateCards = options.animate !== false;
     if (resultsContainer) {
@@ -4952,7 +4960,9 @@ function generatePositionButtons(account, positionType, positionName, positionLa
     const positionsHTML = Array(positionCount).fill().map((_, index) => {
         const positionNumber = index + 1;
         const saleInfo = getPositionSaleInfo(account.id, positionType, positionNumber);
+        const holdInfo = getPositionHold(account.id, positionType, positionNumber);
         const isSold = !!saleInfo;
+        const isHeld = !!holdInfo && !isSold;
         
         let displayDate = '';
         if (saleInfo) {
@@ -4979,7 +4989,7 @@ function generatePositionButtons(account, positionType, positionName, positionLa
         return `
             <div class="position-single ${soldClass} ${adminClass}" 
                  onclick="handlePositionClick(${account.id}, '${positionType}', '${positionName}', ${positionNumber})"
-                 title="${isSold ? `Продано: ${displayDate}` : 'Свободно'}"
+                 title="${isSold ? `Продано: ${displayDate}` : isHeld ? 'Ожидает оплату Platega' : 'Свободно'}"
                  style="
                     min-width: 50px;
                     height: 50px;
@@ -4987,8 +4997,8 @@ function generatePositionButtons(account, positionType, positionName, positionLa
                         (saleInfo.managerRole === 'admin' ? 
                             'linear-gradient(135deg, #f72585 0%, #e63946 100%)' : 
                             'linear-gradient(135deg, #4361ee 0%, #3a56d4 100%)'
-                        ) : '#f1f5f9'};
-                    color: ${isSold ? 'white' : '#64748b'};
+                        ) : isHeld ? 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)' : '#f1f5f9'};
+                    color: ${isSold || isHeld ? 'white' : '#64748b'};
                     border-radius: 8px;
                     display: flex;
                     flex-direction: column;
@@ -5029,6 +5039,11 @@ function generatePositionButtons(account, positionType, positionName, positionLa
 }
 
 function handlePositionClick(accountId, positionType, positionName, positionIndex) {
+    const held = getPositionHold(accountId, positionType, positionIndex);
+    if (held) {
+        showNotification('Позиция ждёт оплату Platega. Пока её нельзя продать.', 'warning');
+        return;
+    }
     const existingSale = getPositionSaleInfo(accountId, positionType, positionIndex);
     if (existingSale) {
         showSaleDetails(existingSale);
@@ -5111,6 +5126,24 @@ function openSaleModal(accountId, positionType, positionName, positionIndex) {
                        placeholder="Введите цену" required 
                        style="font-size: 18px; font-weight: 600; text-align: center; width: 100%; padding: 12px; border: 2px solid #e2e8f0; border-radius: 8px;"
                        oninput="updateCommission()">
+            </div>
+
+            <div>
+                <label for="salePaymentMethod" style="
+                    display: block;
+                    margin-bottom: 8px;
+                    font-weight: 600;
+                    color: #2d3748;
+                ">Способ оплаты:</label>
+                <select id="salePaymentMethod" class="sale-input" required onchange="syncSalePaymentMethod()"
+                        style="width: 100%; padding: 12px; border: 2px solid #e2e8f0; border-radius: 8px; font-size: 16px;">
+                    <option value="platega">Platega — ссылка, данные после оплаты</option>
+                    <option value="card_vanya">Карта Ваня — данные сразу</option>
+                    <option value="card_vadim">Карта Вадим — данные сразу</option>
+                    <option value="card_hihi">Карта Хихи — данные сразу</option>
+                    <option value="card_danil">Карта Данил — данные сразу</option>
+                    <option value="funpay">Funpay — данные сразу</option>
+                </select>
             </div>
             
             <div>
@@ -5197,10 +5230,10 @@ function openSaleModal(accountId, positionType, positionName, positionIndex) {
                     style="flex: 1; padding: 14px; background: #64748b; color: white; border: none; border-radius: 8px; font-weight: 600; cursor: pointer;">
                 Отмена
             </button>
-            <button class="btn btn-success" onclick="confirmSaleAndShowData()"
+            <button class="btn btn-success" id="saleConfirmBtn" onclick="confirmSaleAndShowData()"
                     style="flex: 2; padding: 14px; background: #10b981; color: white; border: none; border-radius: 8px; font-weight: 600; cursor: pointer;">
-                <span style="margin-right: 8px;">✅</span>
-                Подтвердить продажу
+                <span style="margin-right: 8px;">🔗</span>
+                Создать ссылку
             </button>
         </div>
     `;
@@ -5211,7 +5244,27 @@ function openSaleModal(accountId, positionType, positionName, positionIndex) {
     setTimeout(() => {
         const priceInput = document.getElementById('salePrice');
         if (priceInput) priceInput.focus();
+        if (typeof syncSalePaymentMethod === 'function') syncSalePaymentMethod();
     }, 100);
+}
+
+function syncSalePaymentMethod() {
+    const pay = document.getElementById('salePaymentMethod');
+    const market = document.getElementById('saleMarketplace');
+    const button = document.getElementById('saleConfirmBtn');
+    if (!pay || !market) return;
+    if (pay.value === 'funpay') {
+        market.value = 'funpay';
+        market.disabled = true;
+    } else {
+        market.disabled = false;
+    }
+    if (button) {
+        button.innerHTML = pay.value === 'platega'
+            ? '<span style="margin-right: 8px;">🔗</span>Создать ссылку'
+            : '<span style="margin-right: 8px;">✅</span>Подтвердить продажу';
+    }
+    if (typeof updateCommission === 'function') updateCommission();
 }
 
 // ============================================================
@@ -5219,7 +5272,9 @@ function openSaleModal(accountId, positionType, positionName, positionIndex) {
 // ============================================================
 async function confirmSaleAndShowData() {
     const salePrice = document.getElementById('salePrice').value;
-    const marketplace = document.getElementById('saleMarketplace').value;
+    const paymentMethod = document.getElementById('salePaymentMethod')?.value || '';
+    let marketplace = document.getElementById('saleMarketplace').value;
+    if (paymentMethod === 'funpay') marketplace = 'funpay';
     const saleDate = document.getElementById('saleDate').value;
     const saleTime = document.getElementById('saleTime').value;
     let saleNotes = document.getElementById('saleNotes').value;
@@ -5237,6 +5292,28 @@ async function confirmSaleAndShowData() {
     }
 
     let price = parseFloat(salePrice);
+
+    if (paymentMethod === 'platega') {
+        const plategaAccount = accounts.find(acc => sameId(acc.id, window.currentSaleAccount));
+        if (!plategaAccount) {
+            showNotification('Аккаунт не найден', 'error');
+            return;
+        }
+        if (typeof window.startPlategaSale !== 'function') {
+            showNotification('Оплата Platega ещё не подключена', 'error');
+            return;
+        }
+        await window.startPlategaSale({
+            account: plategaAccount,
+            positionType: window.currentSalePosition,
+            positionName: getPositionName(window.currentSalePosition),
+            positionIndex: window.currentSalePositionIndex,
+            price,
+            marketplace,
+            notes: saleNotes
+        });
+        return;
+    }
 
     // РАСЧЕТ КОМИССИИ
     let finalPrice = price;
@@ -5299,6 +5376,7 @@ async function confirmSaleAndShowData() {
         soldByName: currentUser ? currentUser.name : 'Неизвестно',
         managerRole: currentUser ? currentUser.role : 'unknown',
         marketplace: marketplace || 'telegram',
+        paymentMethod: paymentMethod || '',
         commissionApplied: marketplace === 'funpay',
         timezone: 'Europe/Moscow',
         timezoneOffset: '+03:00'
@@ -5894,16 +5972,18 @@ async function deliverSalePacketToInbox(accountId, sale, context = {}) {
 // ============================================
 // ПОКАЗ ДАННЫХ ПОСЛЕ ПРОДАЖИ (ТОЛЬКО ПРАВИЛА ДЛЯ ВЫБРАННОЙ ПОЗИЦИИ)
 // ============================================
-function showAccountDataAfterSale(accountId) {
-    const account = accounts.find(acc => acc.id === accountId);
+function showAccountDataAfterSale(accountId, saleId) {
+    const account = accounts.find(acc => sameId(acc.id, accountId));
     if (!account) {
         console.error('❌ Аккаунт не найден');
         return;
     }
 
     // Получаем данные о последней проданной позиции
-    const lastSale = sales
-        .filter(s => s.accountId === accountId)
+    const lastSale = saleId
+        ? sales.find(s => String(s.id) === String(saleId))
+        : sales
+        .filter(s => sameId(s.accountId, accountId))
         .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))[0];
 
     if (!lastSale) {
@@ -7684,7 +7764,9 @@ function generatePositionsHTML(account, positionType, positionName, positionLabe
     const positionsHTML = Array(positionCount).fill().map((_, index) => {
         const positionNumber = index + 1;
         const saleInfo = getPositionSaleInfo(account.id, positionType, positionNumber);
+        const holdInfo = getPositionHold(account.id, positionType, positionNumber);
         const isSold = !!saleInfo;
+        const isHeld = !!holdInfo && !isSold;
         
         // Форматируем дату продажи
         let displayDate = '';
@@ -7712,12 +7794,13 @@ function generatePositionsHTML(account, positionType, positionName, positionLabe
         
         // Определяем дополнительные классы
         const soldClass = isSold ? 'sold' : '';
+        const heldClass = isHeld ? 'held' : '';
         const adminClass = (saleInfo && saleInfo.managerRole === 'admin') ? 'admin-sold' : '';
         
         return `
-            <div class="position-single ${soldClass} ${adminClass}" 
+            <div class="position-single ${soldClass} ${heldClass} ${adminClass}" 
                  onclick="handlePositionClick(${account.id}, '${positionType}', '${positionName}', ${positionNumber})"
-                 title="${isSold ? `Продано: ${displayDate}${saleInfo.soldByName ? '\nМенеджер: ' + saleInfo.soldByName : ''}` : 'Свободно'}">
+                 title="${isSold ? `Продано: ${displayDate}${saleInfo.soldByName ? '\nМенеджер: ' + saleInfo.soldByName : ''}` : isHeld ? 'Ожидает оплату Platega' : 'Свободно'}">
                 ${positionNumber}
                 ${isSold ? `
                     <div class="position-sale-info">
