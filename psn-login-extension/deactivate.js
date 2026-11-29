@@ -21,41 +21,63 @@ function getCreds() {
   });
 }
 
-function readState() {
+function ask(message) {
   return new Promise((resolve) => {
-    chrome.storage.session.get(['pshubDeactStep', 'pshubDeactError', 'pshubDeactAt'], (data) => {
-      resolve({
-        step: data.pshubDeactStep || 'start',
-        error: data.pshubDeactError || '',
-        at: Number(data.pshubDeactAt) || Date.now()
+    const timer = setTimeout(() => resolve(null), 1500);
+    try {
+      chrome.runtime.sendMessage(message, (data) => {
+        clearTimeout(timer);
+        if (chrome.runtime.lastError) resolve(null);
+        else resolve(data || null);
       });
-    });
+    } catch (error) {
+      clearTimeout(timer);
+      resolve(null);
+    }
   });
 }
 
+function readState() {
+  return ask({ type: 'PSHUB_DEACT_GET' }).then((data) => data || { step: 'start', error: '', at: Date.now() });
+}
+
 function writeState(step, error) {
-  return readState().then((current) => new Promise((resolve) => {
-    const next = { pshubDeactStep: step };
-    if (error !== undefined) next.pshubDeactError = error;
-    if (current.step !== step) next.pshubDeactAt = Date.now();
-    chrome.storage.session.set(next, () => resolve());
+  return readState().then((current) => ask({
+    type: 'PSHUB_DEACT_SET',
+    step,
+    error: error === undefined ? current.error : error,
+    touch: current.step !== step
   }));
 }
 
-function loginBusy() {
-  const email = document.getElementById('signin-entrance-input-signinId');
-  const password = document.getElementById('signin-password-input-password');
-  const text = ((document.body && document.body.innerText) || '').toLowerCase();
-  return Boolean(email || password)
-    || text.includes('код подтверждения')
-    || text.includes('напомнить позже')
-    || text.includes('remind me later');
+function shown(el) {
+  if (!el) return false;
+  const rect = el.getBoundingClientRect();
+  return rect.width > 8 && rect.height > 8;
+}
+
+function pageText() {
+  return ((document.body && document.body.innerText) || '').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+function stillSigningIn() {
+  const host = location.hostname;
+  const path = location.pathname + location.search;
+  if (shown(document.getElementById('signin-entrance-input-signinId'))) return true;
+  if (shown(document.getElementById('signin-password-input-password'))) return true;
+  if (host.includes('account.sony.com')) return true;
+  if (/signin|oauth|authorize/.test(path)) return true;
+  const text = pageText();
+  return text.includes('напомнить позже') || text.includes('remind me later') || text.includes('ключом доступа');
+}
+
+function settled() {
+  return pageText().length > 80;
 }
 
 function errorBanner() {
-  const nodes = document.querySelectorAll('[role="alert"], [class*="error"]');
-  const text = [...nodes].map((node) => node.innerText || '').join(' ').toLowerCase();
-  return /не удалось|ошибк|unable to|cannot deactivate|already deactivated|уже деактив/.test(text);
+  const text = pageText();
+  return /не удалось|unable to deactivate|cannot deactivate|already deactivated|уже деактив/.test(text);
 }
 
 function clickText(words) {
@@ -78,6 +100,7 @@ function go(url) {
 
 let working = false;
 let finished = false;
+const pageOpened = Date.now();
 
 async function finish(ok, error) {
   if (finished) return;
@@ -92,22 +115,25 @@ async function tick() {
   try {
     const creds = await getCreds();
     if (!creds || creds.mode !== 'deactivate') return;
-    if (loginBusy()) return;
+    if (stillSigningIn()) return;
 
     const state = await readState();
     if (state.step === 'done') return;
     const hash = location.hash || '';
-    if (!['start', 'home', 'signout', 'done'].includes(state.step) && Date.now() - state.at > 25000) {
+    if (!['start', 'home', 'signout', 'done'].includes(state.step) && Date.now() - state.at > 40000) {
       await writeState('signout', state.error || 'Деактивация не прошла');
       go(SIGNOUT);
       return;
     }
 
     if (state.step === 'start' || state.step === 'home') {
+      if (location.hostname.endsWith('playstation.com') && Date.now() - pageOpened < 4000) return;
       go(HOME);
       await writeState('devices');
       return;
     }
+
+    if (!settled()) return;
 
     if (state.step === 'devices') {
       if (!hash.includes('/device_management')) {
@@ -127,8 +153,11 @@ async function tick() {
         await writeState('yes');
         return;
       }
-      go(CONFIRM);
-      await writeState('yes');
+      const text = pageText();
+      if (text.includes('консол') || text.includes('console') || text.includes('деактивир') || text.includes('deactivate')) {
+        go(CONFIRM);
+        await writeState('yes');
+      }
       return;
     }
 

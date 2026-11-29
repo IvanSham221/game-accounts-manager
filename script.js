@@ -3054,6 +3054,12 @@ function openAccountEditModal(accountId) {
                         style="min-width: 150px;">
                     ${account.deactivated ? '✅ Активировать' : '🛑 Деактивировать'}
                 </button>
+                <button id="autoDeactivateBtn"
+                        class="btn btn-primary"
+                        onclick="autoDeactivateAccount(${account.id})"
+                        style="min-width: 180px;">
+                    Автодеактивация
+                </button>
                 
                 ${account.deactivated ? `
                     <div style="flex: 1;">
@@ -3195,8 +3201,24 @@ function toggleAccountDeactivation(accountId) {
     const isCurrentlyDeactivated = accounts[accountIndex].deactivated;
     
     if (!isCurrentlyDeactivated) {
-        if (confirm('Деактивировать консоли на PlayStation? Дата станет сегодняшней, если всё пройдёт.')) {
-            startPsnDeactivation(accounts[accountIndex]);
+        if (confirm('Деактивировать этот аккаунт?')) {
+            accounts[accountIndex] = {
+                ...accounts[accountIndex],
+                deactivated: true,
+                deactivationDate: new Date().toISOString().split('T')[0],
+                deactivatedBy: security.getCurrentUser()?.name || 'Неизвестно',
+                deactivatedAt: new Date().toISOString()
+            };
+
+            saveToStorage('accounts', accounts);
+
+            const btn = document.getElementById('toggleDeactivationBtn');
+            if (btn) {
+                btn.className = 'btn btn-danger';
+                btn.textContent = '✅ Активировать';
+            }
+
+            showNotification('Аккаунт деактивирован', 'success');
         }
     } else {
         // Активируем
@@ -6539,6 +6561,13 @@ function localToday() {
     return `${date.getFullYear()}-${month}-${day}`;
 }
 
+function autoDeactivateAccount(accountId) {
+    const account = accounts.find((item) => sameId(item.id, accountId));
+    if (!account) return;
+    if (!confirm('Деактивировать консоли на PlayStation? Дата станет сегодняшней, только если всё пройдёт.')) return;
+    startPsnDeactivation(account);
+}
+
 function startPsnDeactivation(account) {
     if (!account?.psnLogin || !account.psnPassword) {
         showNotification('У аккаунта нет логина или пароля', 'warning');
@@ -6549,10 +6578,10 @@ function startPsnDeactivation(account) {
         showNotification('Нет ключа 30-секундного кода', 'warning');
         return;
     }
-    const button = document.getElementById('toggleDeactivationBtn');
+    const button = document.getElementById('autoDeactivateBtn');
     if (button) {
         button.disabled = true;
-        button.textContent = 'Деактивация...';
+        button.textContent = 'Идёт деактивация...';
     }
     let answered = false;
     const onMessage = (event) => {
@@ -6562,7 +6591,7 @@ function startPsnDeactivation(account) {
         if (!event.data.ok) {
             if (button) {
                 button.disabled = false;
-                button.textContent = '🛑 Деактивировать';
+                button.textContent = 'Автодеактивация';
             }
             showNotification('Расширение не открыло вход PlayStation', 'error', 6000);
         } else {
@@ -6584,18 +6613,18 @@ function startPsnDeactivation(account) {
         window.removeEventListener('message', onMessage);
         if (button) {
             button.disabled = false;
-            button.textContent = '🛑 Деактивировать';
+            button.textContent = 'Автодеактивация';
         }
         showPsnInstallHint();
     }, 700);
 }
 
 function finishPsnDeactivation(data) {
-    const button = document.getElementById('toggleDeactivationBtn');
+    const button = document.getElementById('autoDeactivateBtn');
     if (!data?.ok) {
         if (button) {
             button.disabled = false;
-            button.textContent = '🛑 Деактивировать';
+            button.textContent = 'Автодеактивация';
         }
         showNotification(data?.error || 'Деактивация не прошла', 'error', 8000);
         return;

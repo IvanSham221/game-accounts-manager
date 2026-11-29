@@ -1,6 +1,8 @@
 const SIGN_IN = 'https://web.np.playstation.com/api/session/v1/signin?redirect_uri=https%3A%2F%2Fstore.playstation.com%2Fen-us%2F&smcid=web:store';
 const locks = new Map();
 
+chrome.storage.session.setAccessLevel({ accessLevel: 'TRUSTED_AND_UNTRUSTED_CONTEXTS' }).catch(() => {});
+
 function takeLock(tabId, key, ttl) {
   const id = `${tabId}:${key}`;
   const now = Date.now();
@@ -65,6 +67,27 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
       sendResponse(creds);
     });
+    return true;
+  }
+
+  if (message?.type === 'PSHUB_DEACT_GET') {
+    chrome.storage.session.get(['pshubDeactStep', 'pshubDeactError', 'pshubDeactAt']).then((data) => {
+      sendResponse({
+        step: data.pshubDeactStep || 'start',
+        error: data.pshubDeactError || '',
+        at: Number(data.pshubDeactAt) || Date.now()
+      });
+    });
+    return true;
+  }
+
+  if (message?.type === 'PSHUB_DEACT_SET') {
+    const next = {
+      pshubDeactStep: String(message.step || 'start'),
+      pshubDeactError: String(message.error || '')
+    };
+    if (message.touch) next.pshubDeactAt = Date.now();
+    chrome.storage.session.set(next).then(() => sendResponse({ ok: true }));
     return true;
   }
 
