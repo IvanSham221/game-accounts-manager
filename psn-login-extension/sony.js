@@ -9,7 +9,8 @@ function usable(el) {
 }
 
 function byId(id) {
-  return document.getElementById(id) || document.querySelector(`[id$="${id}"]`);
+  if (!id) return null;
+  return document.getElementById(id) || document.querySelector(`[id$="${CSS.escape(id)}"]`);
 }
 
 function setValue(input, value) {
@@ -20,26 +21,41 @@ function setValue(input, value) {
   input.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-function clickLabel(words) {
+function findButton(id, words) {
+  const by = byId(id);
+  if (by && usable(by)) return by;
   const buttons = document.querySelectorAll('button, [role="button"]');
   for (const button of buttons) {
-    if (button.disabled || !usable(button)) continue;
+    if (!usable(button)) continue;
     const text = (button.innerText || '').replace(/\s+/g, ' ').trim().toLowerCase();
-    if (words.some((word) => text === word)) {
-      button.click();
-      return true;
-    }
+    if (words.some((word) => text === word)) return button;
   }
-  return false;
+  return null;
 }
 
-function clickStep(id, words) {
-  const button = byId(id);
-  if (button && !button.disabled && usable(button)) {
-    button.click();
-    return true;
-  }
-  return clickLabel(words);
+function isBusy(button) {
+  if (!button) return false;
+  if (button.getAttribute('aria-busy') === 'true') return true;
+  return !!button.querySelector('[role="progressbar"], [class*="spinner" i], [class*="loading" i]');
+}
+
+function claim(key, ttl) {
+  return new Promise((resolve) => {
+    chrome.runtime.sendMessage({ type: 'PSHUB_LOCK', key, ttl }, (res) => {
+      if (chrome.runtime.lastError) resolve(false);
+      else resolve(!!res?.ok);
+    });
+  });
+}
+
+async function clickOnce(step, id, words, ttl) {
+  const button = findButton(id, words);
+  if (!button || button.disabled || isBusy(button)) return false;
+  if (!(await claim(step, ttl))) return false;
+  const fresh = findButton(id, words);
+  if (!fresh || fresh.disabled || isBusy(fresh)) return false;
+  fresh.click();
+  return true;
 }
 
 function base32ToBytes(base32) {
@@ -94,40 +110,70 @@ function getCreds() {
   });
 }
 
+let ticking = false;
+let otpSentAt = 0;
+
 async function tick() {
-  if (stage === 'done') return;
-  const creds = await getCreds();
-  if (!creds?.login || !creds.password || !creds.secret) return;
+  if (stage === 'done' || ticking) return;
+  if (!/sony/.test(location.hostname)) return;
+  ticking = true;
+  try {
+    const creds = await getCreds();
+    if (!creds?.login || !creds.password || !creds.secret) return;
+    const attempt = String(creds.createdAt || '');
+    if (sessionStorage.getItem('pshubAttempt') !== attempt) {
+      sessionStorage.setItem('pshubAttempt', attempt);
+      sessionStorage.setItem('pshubReloads', '0');
+    }
 
-  const email = byId('signin-entrance-input-signinId');
-  const password = byId('signin-password-input-password');
-  const otp = [...document.querySelectorAll('input[maxlength="16"]')].find(usable);
+    const email = byId('signin-entrance-input-signinId');
+    const password = byId('signin-password-input-password');
+    const otp = [...document.querySelectorAll('input[maxlength="16"]')].find(usable);
+    const confirmButton = findButton('', ['проверить', 'подтвердить', 'verify']);
 
-  if (usable(email)) {
-    stage = 'email';
-    if (email.value !== creds.login) setValue(email, creds.login);
-    else clickStep('signin-entrance-button', ['далее', 'next']);
-    return;
-  }
-
-  if (usable(password)) {
-    stage = 'password';
-    if (password.value !== creds.password) setValue(password, creds.password);
-    else clickStep('signin-password-button', ['вход', 'войти', 'sign in']);
-    return;
-  }
-
-  if (otp) {
-    if (secondsLeft() < 8) return;
-    const code = await totp(creds.secret);
-    if (!code) return;
-    if (otp.value !== code) setValue(otp, code);
-    else if (clickLabel(['проверить', 'подтвердить', 'verify', 'далее', 'next', 'продолжить', 'continue'])) {
+    if (otpSentAt && !usable(email) && !usable(password) && !otp) {
       stage = 'done';
       chrome.runtime.sendMessage({ type: 'PSHUB_LOGIN_CLEAR' });
+      return;
     }
+
+    if (usable(email)) {
+      stage = 'email';
+      if (email.value !== creds.login) setValue(email, creds.login);
+      else await clickOnce('email', 'signin-entrance-button', ['далее', 'next'], 8000);
+      return;
+    }
+
+    if (usable(password)) {
+      stage = 'password';
+      if (password.value !== creds.password) setValue(password, creds.password);
+      else await clickOnce('password', 'signin-password-button', ['вход', 'войти', 'sign in'], 12000);
+      return;
+    }
+
+    if (!otp) return;
+    if (isBusy(confirmButton)) {
+      const reloads = Number(sessionStorage.getItem('pshubReloads') || 0);
+      if (otpSentAt && Date.now() - otpSentAt > 22000 && reloads < 1) {
+        sessionStorage.setItem('pshubReloads', '1');
+        location.reload();
+      }
+      return;
+    }
+    if (secondsLeft() < 18) return;
+    const code = await totp(creds.secret);
+    if (!code || !usable(otp)) return;
+    if (otp.value !== code) {
+      setValue(otp, code);
+      return;
+    }
+    if (await clickOnce(`otp:${code}`, '', ['проверить', 'подтвердить', 'verify'], secondsLeft() * 1000)) {
+      otpSentAt = Date.now();
+    }
+  } finally {
+    ticking = false;
   }
 }
 
-setInterval(tick, 700);
+setInterval(tick, 400);
 tick();
