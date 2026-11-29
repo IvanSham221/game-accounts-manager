@@ -75,17 +75,25 @@ function escHtml(value) {
     }[ch]));
 }
 
+function clientPayMessage(url) {
+    return [
+        'Оплата проходит по ссылке через банковский эквайринг.',
+        url,
+        'Ссылка действует 20 минут.'
+    ].join('\n');
+}
+
 function renderPayLinkSheet(url, description, price, marketplace, reserved) {
     const note = reserved
-        ? 'Ссылка уже в буфере. Слот жёлтый 30 минут, данные откроются после оплаты.'
-        : 'Ссылка уже в буфере. Слот не зарезервировался — обнови страницу и проверь, не занят ли он.';
+        ? 'Текст уже в буфере, его можно сразу отправить клиенту. Слот жёлтый 30 минут.'
+        : 'Текст уже в буфере. Слот не зарезервировался — обнови страницу и проверь, не занят ли он.';
     return `
         <div class="pay-sheet">
-            <div class="pay-sheet-kicker">Ссылка готова</div>
+            <div class="pay-sheet-kicker">Клиенту</div>
             <div class="pay-sheet-price">${escHtml(moneyLabel(price))}</div>
             <div class="pay-sheet-meta">${escHtml(description)} · ${escHtml(marketLabel(marketplace))}</div>
             <div class="pay-sheet-link">
-                <input id="plategaLinkField" readonly value="${escHtml(url)}">
+                <textarea id="plategaLinkField" readonly rows="4">${escHtml(clientPayMessage(url))}</textarea>
                 <button type="button" id="plategaCopyAgain">Копировать</button>
             </div>
             <p class="pay-sheet-note">${note}</p>
@@ -220,14 +228,14 @@ async function startPlategaSale(ctx) {
 
     window.paymentHolds = (window.paymentHolds || []).filter((item) => item.id !== hold.id);
     if (reserved) window.paymentHolds.push(hold);
-    await copyPaymentLink(created.url);
+    await copyPaymentLink(clientPayMessage(created.url));
     const box = document.getElementById('saleModalContent');
     if (box) {
         box.innerHTML = renderPayLinkSheet(created.url, description, ctx.price, ctx.marketplace, reserved);
         const copyButton = document.getElementById('plategaCopyAgain');
         if (copyButton) {
             copyButton.onclick = async () => {
-                const ok = await copyPaymentLink(created.url);
+                const ok = await copyPaymentLink(clientPayMessage(created.url));
                 copyButton.textContent = ok ? 'Скопировано' : 'Не вышло';
                 setTimeout(() => { copyButton.textContent = 'Копировать'; }, 1400);
             };

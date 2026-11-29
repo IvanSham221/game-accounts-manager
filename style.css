@@ -1502,7 +1502,7 @@ h3 {
 
 .pay-sheet-link {
     display: flex;
-    align-items: center;
+    align-items: stretch;
     gap: 8px;
     padding: 6px 6px 6px 14px;
     border-radius: 16px;
@@ -1510,7 +1510,8 @@ h3 {
     border: 1px solid var(--panel-border);
 }
 
-.pay-sheet-link input {
+.pay-sheet-link input,
+.pay-sheet-link textarea {
     flex: 1;
     min-width: 0;
     border: 0;
@@ -1520,6 +1521,8 @@ h3 {
     font: inherit;
     font-size: 13px;
     font-weight: 600;
+    resize: none;
+    line-height: 1.45;
 }
 
 .pay-sheet-link button,
@@ -1530,6 +1533,10 @@ h3 {
     font: inherit;
     font-weight: 700;
     cursor: pointer;
+}
+
+.pay-sheet-link button {
+    align-self: flex-end;
 }
 
 .pay-sheet-link button,
