@@ -41,6 +41,12 @@ function findButton(id, words) {
   return null;
 }
 
+function findRemind() {
+  const marked = document.querySelector('[qa="remind-later"], [data-qa="remind-later"]');
+  if (marked && usable(marked) && !reallyDisabled(marked)) return marked;
+  return findButton('', ['напомнить позже', 'remind me later']);
+}
+
 const clickCount = new Map();
 
 function clickOnce(step, id, words) {
@@ -112,6 +118,17 @@ async function tick() {
   if (!/sony/.test(location.hostname)) return;
   ticking = true;
   try {
+    const later = findRemind();
+    if (later) {
+      if ((clickCount.get('passkey-later') || 0) < 1) {
+        clickCount.set('passkey-later', 1);
+        later.click();
+      }
+      stage = 'done';
+      chrome.runtime.sendMessage({ type: 'PSHUB_LOGIN_CLEAR' });
+      return;
+    }
+
     const creds = await getCreds();
     if (!creds?.login || !creds.password || !creds.secret) return;
 
@@ -120,6 +137,7 @@ async function tick() {
     const otp = [...document.querySelectorAll('input[maxlength="16"]')].find(usable);
 
     if (otpSentAt && !usable(email) && !usable(password) && !otp) {
+      if (Date.now() - otpSentAt < 12000) return;
       stage = 'done';
       chrome.runtime.sendMessage({ type: 'PSHUB_LOGIN_CLEAR' });
       return;
