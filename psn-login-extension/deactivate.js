@@ -129,7 +129,46 @@ function stop(error) {
 async function finish(ok, error) {
   if (finished) return;
   finished = true;
+  sessionStorage.setItem('pshubLeave', 'done');
   chrome.runtime.sendMessage({ type: 'PSHUB_DEACTIVATE_RESULT', ok, error: error || '' });
+}
+
+function markLeave(error) {
+  if (sessionStorage.getItem('pshubLeave') === 'done') return;
+  if (!sessionStorage.getItem('pshubLeave')) sessionStorage.setItem('pshubLeave', 'close');
+  if (error && !sessionStorage.getItem('pshubLeaveError')) sessionStorage.setItem('pshubLeaveError', error);
+}
+
+async function runLeave() {
+  if (finished || sessionStorage.getItem('pshubLeave') === 'done') return;
+  const error = sessionStorage.getItem('pshubLeaveError') || '';
+  const phase = sessionStorage.getItem('pshubLeave');
+
+  if (phase === 'close') {
+    if ((alreadyUsed() || hashPath().includes('/deactivate')) && clickText(['no', 'нет'])) return;
+    sessionStorage.setItem('pshubLeave', 'out');
+    sessionStorage.setItem('pshubLeaveNav', '1');
+    if (!hashPath().includes('/signout')) location.replace(SIGNOUT);
+    return;
+  }
+
+  if (!hashPath().includes('/signout')) {
+    if (!sessionStorage.getItem('pshubLeaveNav')) {
+      sessionStorage.setItem('pshubLeaveNav', '1');
+      location.replace(SIGNOUT);
+      return;
+    }
+    if (Date.now() - pageOpened > 6000) await finish(!error, error);
+    return;
+  }
+
+  if (!settled()) return;
+  if (!sessionStorage.getItem('pshubOutAt')) sessionStorage.setItem('pshubOutAt', String(Date.now()));
+  if (clickText(['sign out', 'выйти', 'выход', 'ok', 'ок'])) {
+    await finish(!error, error);
+    return;
+  }
+  if (Date.now() - Number(sessionStorage.getItem('pshubOutAt')) > 4000) await finish(!error, error);
 }
 
 async function tick() {
@@ -140,15 +179,27 @@ async function tick() {
     if (!creds || creds.mode !== 'deactivate') return;
     if (stillSigningIn()) return;
 
+    if (sessionStorage.getItem('pshubLeave')) {
+      await runLeave();
+      return;
+    }
+
     const state = await readState();
     if (!state || state.step === 'done') return;
-    if (state.began && Date.now() - state.began > 90000) {
-      stop('Деактивация не прошла');
+    if (alreadyUsed()) {
+      markLeave('Аккаунт уже деактивирован');
+      await runLeave();
+      return;
+    }
+    if (state.began && Date.now() - state.began > 180000) {
+      markLeave('Деактивация не прошла');
+      await runLeave();
       return;
     }
     const hash = hashPath();
-    if (!['start', 'home', 'signout', 'done'].includes(state.step) && state.at && Date.now() - state.at > 25000) {
-      stop(state.error || 'Деактивация не прошла');
+    if (!['start', 'home', 'signout', 'done'].includes(state.step) && state.at && Date.now() - state.at > 30000) {
+      markLeave(state.error || 'Деактивация не прошла');
+      await runLeave();
       return;
     }
 
@@ -187,15 +238,6 @@ async function tick() {
       return;
     }
 
-    if (state.step === 'yes' || state.step === 'result') {
-      if (alreadyUsed()) {
-        clickText(['no', 'нет']);
-        await writeState('signout', 'Аккаунт уже деактивирован');
-        go(SIGNOUT);
-        return;
-      }
-    }
-
     if (state.step === 'yes') {
       if (!hash.includes('/deactivate')) {
         go(CONFIRM);
@@ -209,8 +251,8 @@ async function tick() {
 
     if (state.step === 'result') {
       if (/не удалось|unable to deactivate|cannot deactivate|уже деактив/.test(pageText())) {
-        await writeState('signout', 'Деактивация не прошла');
-        go(SIGNOUT);
+        markLeave('Деактивация не прошла');
+        await runLeave();
         return;
       }
       if (hash.includes('/completed/')) {
@@ -225,22 +267,14 @@ async function tick() {
         go(HISTORY);
         return;
       }
-      await writeState('signout', state.error);
-      go(SIGNOUT);
+      markLeave(state.error || '');
+      await runLeave();
       return;
     }
 
     if (state.step === 'signout') {
-      if (!hash.includes('/signout')) {
-        go(SIGNOUT);
-        return;
-      }
-      if (!settled()) return;
-      if (!sessionStorage.getItem('pshubSignoutAt')) sessionStorage.setItem('pshubSignoutAt', String(Date.now()));
-      if (clickText(['sign out', 'выйти', 'выход', 'ok', 'ок'])) return;
-      if (Date.now() - Number(sessionStorage.getItem('pshubSignoutAt')) > 4000) {
-        await finish(!state.error, state.error);
-      }
+      markLeave(state.error || '');
+      await runLeave();
     }
   } finally {
     working = false;
