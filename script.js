@@ -3063,7 +3063,7 @@ function openAccountEditModal(accountId) {
                     <button id="autoDeactivateBtn"
                             class="deact-btn deact-btn-auto"
                             onclick="autoDeactivateAccount(${account.id})">
-                        Автоматически
+                        Автодеактивация
                     </button>
                 </div>
             </div>
@@ -6582,7 +6582,7 @@ function startPsnDeactivation(account) {
         if (!event.data.ok) {
             if (button) {
                 button.disabled = false;
-                button.textContent = 'Автоматически';
+                button.textContent = 'Автодеактивация';
             }
             showNotification('Расширение не открыло вход PlayStation', 'error', 6000);
         } else {
@@ -6604,7 +6604,7 @@ function startPsnDeactivation(account) {
         window.removeEventListener('message', onMessage);
         if (button) {
             button.disabled = false;
-            button.textContent = 'Автоматически';
+            button.textContent = 'Автодеактивация';
         }
         showPsnInstallHint();
     }, 700);
@@ -6615,7 +6615,7 @@ function finishPsnDeactivation(data) {
     if (!data?.ok) {
         if (button) {
             button.disabled = false;
-            button.textContent = 'Автоматически';
+            button.textContent = 'Автодеактивация';
         }
         showNotification(data?.error || 'Деактивация не прошла', 'error', 8000);
         return;
