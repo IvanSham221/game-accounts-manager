@@ -3810,8 +3810,14 @@ body.dark-theme .burger-btn:hover {
     line-height: 1.2;
 }
 
-.deact-status.is-on { color: #047857; }
+.deact-status.is-on,
+.deact-status.is-ready { color: #047857; }
 .deact-status.is-off { color: #b91c1c; }
+
+.deact-pill.is-ready {
+    background: rgba(16, 185, 129, 0.14);
+    color: #047857;
+}
 
 .deact-btn {
     border: 1px solid var(--panel-border);

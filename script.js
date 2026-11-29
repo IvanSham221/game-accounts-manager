@@ -3054,10 +3054,8 @@ function openAccountEditModal(accountId) {
             <div class="deact-panel-top">
                 <div>
                     <div class="deact-kicker">Консоли</div>
-                    <div id="deactStatus" class="deact-status ${account.deactivated ? 'is-off' : 'is-on'}">
-                        ${account.deactivated
-                            ? `Деактивирован${formatDeactDate(account.deactivationDate) ? ' · ' + formatDeactDate(account.deactivationDate) : ''}`
-                            : 'Активен'}
+                    <div id="deactStatus" class="deact-status ${deactLine(account, true).ready ? 'is-ready' : account.deactivated ? 'is-off' : 'is-on'}">
+                        ${deactLine(account, true).text}
                     </div>
                 </div>
                 <div class="deact-actions">
@@ -3189,14 +3187,40 @@ function formatDeactDate(value) {
     return match ? `${match[3]}.${match[2]}.${match[1]}` : '';
 }
 
+function deactAgain(value) {
+    const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!match) return { ready: false, label: '' };
+    const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    const day = date.getDate();
+    date.setMonth(date.getMonth() + 6);
+    if (date.getDate() !== day) date.setDate(0);
+    date.setHours(0, 0, 0, 0);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    if (today >= date) return { ready: true, label: 'уже можно' };
+    const nextDay = String(date.getDate()).padStart(2, '0');
+    const nextMonth = String(date.getMonth() + 1).padStart(2, '0');
+    return { ready: false, label: `можно с ${nextDay}.${nextMonth}.${date.getFullYear()}` };
+}
+
+function deactLine(account, withDate) {
+    if (!account?.deactivated) return { text: 'Активен', ready: false, off: false };
+    const date = formatDeactDate(account.deactivationDate);
+    const again = deactAgain(account.deactivationDate);
+    const parts = ['Деактивирован'];
+    if (withDate && date) parts.push(date);
+    if (again.label) parts.push(again.label);
+    return { text: parts.join(' · '), ready: again.ready, off: true };
+}
+
 function paintDeactivation(account) {
     const status = document.getElementById('deactStatus');
     const row = document.getElementById('deactDateRow');
     const btn = document.getElementById('toggleDeactivationBtn');
-    const date = formatDeactDate(account?.deactivationDate);
+    const line = deactLine(account, true);
     if (status) {
-        status.className = 'deact-status ' + (account?.deactivated ? 'is-off' : 'is-on');
-        status.textContent = account?.deactivated ? (date ? `Деактивирован · ${date}` : 'Деактивирован') : 'Активен';
+        status.className = 'deact-status ' + (line.ready ? 'is-ready' : line.off ? 'is-off' : 'is-on');
+        status.textContent = line.text;
     }
     if (row) row.hidden = !account?.deactivated;
     if (btn) {
@@ -4482,7 +4506,7 @@ function displaySearchResults(accountsList, gameName, options = {}) {
                                     <button type="button" class="account-login-btn" onclick="event.stopPropagation(); loginPsnAccount(${account.id})">Войти</button>
                                     <button type="button" class="account-login-btn account-deact-btn" onclick="event.stopPropagation(); autoDeactivateAccount(${account.id})">Автодеактивация</button>
                                 </div>
-                                <span class="account-simple-game">${account.gameName || 'Свободный'}${account.deactivated ? `<span class="deact-pill">${formatDeactDate(account.deactivationDate) ? 'Деактивирован ' + formatDeactDate(account.deactivationDate) : 'Деактивирован'}</span>` : ''}</span>
+                                <span class="account-simple-game">${account.gameName || 'Свободный'}${account.deactivated ? `<span class="deact-pill${deactLine(account).ready ? ' is-ready' : ''}">${deactLine(account).text}</span>` : ''}</span>
                             </div>
                         </div>
                     </div>
