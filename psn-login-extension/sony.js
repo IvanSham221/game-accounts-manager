@@ -1,43 +1,32 @@
-const STEP = { email: false, password: false, otp: false };
+let stage = 'email';
 
-function visible(el) {
-  if (!el) return false;
+function usable(el) {
+  if (!el || el.disabled) return false;
+  if (el.getAttribute('aria-hidden') === 'true') return false;
+  if (el.closest('[class*="hidden-password"]')) return false;
   const rect = el.getBoundingClientRect();
-  return rect.width > 0 && rect.height > 0 && getComputedStyle(el).visibility !== 'hidden';
+  return rect.width > 8 && rect.height > 8;
 }
 
-function firstVisible(selectors) {
-  for (const selector of selectors) {
-    const nodes = document.querySelectorAll(selector);
-    for (const node of nodes) {
-      if (visible(node) && !node.disabled && !node.readOnly) return node;
-    }
-  }
-  return null;
+function byId(id) {
+  return document.getElementById(id) || document.querySelector(`[id$="${id}"]`);
 }
 
 function setValue(input, value) {
+  input.focus();
   const proto = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
   proto.set.call(input, value);
-  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.dispatchEvent(new InputEvent('input', { bubbles: true, data: value, inputType: 'insertText' }));
   input.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-function clickPrimary(from) {
-  const root = from?.closest('form') || document;
-  const button = root.querySelector('button[type="submit"], button[data-dqa-button="primary"], input[type="submit"]')
-    || document.querySelector('button[type="submit"], button[data-dqa-button="primary"]');
-  if (button && visible(button) && !button.disabled) button.click();
-}
-
-function clickPasswordFallback() {
-  if (firstVisible(['input[type="password"]'])) return false;
-  const nodes = document.querySelectorAll('button, a');
-  for (const node of nodes) {
-    const text = (node.innerText || node.textContent || '').toLowerCase();
-    if (!visible(node)) continue;
-    if (text.includes('парол') || text.includes('password')) {
-      node.click();
+function clickLabel(words) {
+  const buttons = document.querySelectorAll('button');
+  for (const button of buttons) {
+    if (button.disabled || !usable(button)) continue;
+    const text = (button.innerText || '').trim().toLowerCase();
+    if (words.some((word) => text === word)) {
+      button.click();
       return true;
     }
   }
@@ -97,51 +86,38 @@ function getCreds() {
 }
 
 async function tick() {
+  if (stage === 'done') return;
   const creds = await getCreds();
   if (!creds?.login || !creds.password || !creds.secret) return;
 
-  const password = firstVisible(['input[type="password"]', 'input[name="password"]']);
-  const email = firstVisible([
-    'input[name="signinId"]',
-    '#signin-entrance-input-signinId',
-    'input[type="email"]',
-    'input[autocomplete="username"]'
-  ]);
-  const otp = firstVisible([
-    'input[name="verificationCode"]',
-    'input[autocomplete="one-time-code"]',
-    'input[name*="otp" i]',
-    'input[id*="otp" i]',
-    'input[id*="code" i][maxlength="6"]',
-    'input[maxlength="6"][inputmode="numeric"]'
-  ]);
+  const email = byId('signin-entrance-input-signinId');
+  const password = byId('signin-password-input-password');
+  const otp = [...document.querySelectorAll('input[maxlength="16"]')].find(usable);
 
-  if (otp && !STEP.otp) {
+  if (usable(email)) {
+    stage = 'email';
+    if (email.value !== creds.login) setValue(email, creds.login);
+    else clickLabel(['далее', 'next']);
+    return;
+  }
+
+  if (usable(password)) {
+    stage = 'password';
+    if (password.value !== creds.password) setValue(password, creds.password);
+    else clickLabel(['войти', 'sign in']);
+    return;
+  }
+
+  if (otp) {
     if (secondsLeft() < 8) return;
     const code = await totp(creds.secret);
-    if (code.length !== 6) return;
-    setValue(otp, code);
-    STEP.otp = true;
-    clickPrimary(otp);
-    chrome.runtime.sendMessage({ type: 'PSHUB_LOGIN_CLEAR' });
-    return;
+    if (!code) return;
+    if (otp.value !== code) setValue(otp, code);
+    else if (clickLabel(['подтвердить', 'verify', 'далее', 'next'])) {
+      stage = 'done';
+      chrome.runtime.sendMessage({ type: 'PSHUB_LOGIN_CLEAR' });
+    }
   }
-
-  if (password && !STEP.password) {
-    setValue(password, creds.password);
-    STEP.password = true;
-    clickPrimary(password);
-    return;
-  }
-
-  if (email && !STEP.email && !password) {
-    setValue(email, creds.login);
-    STEP.email = true;
-    clickPrimary(email);
-    return;
-  }
-
-  if (!password && !otp) clickPasswordFallback();
 }
 
 setInterval(tick, 700);
