@@ -5105,13 +5105,17 @@ function openSaleModal(accountId, positionType, positionName, positionIndex) {
 
             <p id="commissionInfo" class="sale-sheet-fee" style="display:none;">К получению <b id="finalAmount">0 ₽</b> · комиссия <span id="commissionAmount">0 ₽</span></p>
 
+            <label class="sale-field">
+                <span>Ссылка</span>
+                <input type="text" id="saleNotes" placeholder="На клиента">
+            </label>
+
             <details class="sale-sheet-more">
-                <summary>Дата и примечание</summary>
+                <summary>Дата</summary>
                 <div class="sale-sheet-row">
                     <input type="date" id="saleDate" value="${currentDate}">
                     <input type="time" id="saleTime" value="${currentTime}">
                 </div>
-                <input type="text" id="saleNotes" placeholder="Необязательно">
             </details>
 
             <div class="pay-sheet-actions">
