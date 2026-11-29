@@ -111,6 +111,43 @@ async function copyPaymentLink(text) {
     }
 }
 
+async function requestPaymentLink(body) {
+    let lastError = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+            const response = await fetch(PLATEGA_CRM.linkUrl, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-Crm-Key': PLATEGA_CRM.key
+                },
+                body: JSON.stringify(body),
+                signal: AbortSignal.timeout(20000)
+            });
+            const raw = await response.text();
+            let created;
+            try {
+                created = JSON.parse(raw);
+            } catch (parseError) {
+                throw new Error(response.status === 404
+                    ? 'crm-link.php не открывается'
+                    : 'Сайт не вернул ссылку');
+            }
+            if (!response.ok || !created.ok || !created.url) {
+                throw new Error(created.error || 'Не удалось создать ссылку');
+            }
+            return created;
+        } catch (error) {
+            const timedOut = error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+            lastError = new Error(timedOut
+                ? 'Сайт pshubstore.ru не ответил вовремя. Файлы на месте, хостинг завис. Нажми ещё раз.'
+                : (error.message || 'Не удалось создать ссылку'));
+            if (!timedOut) break;
+        }
+    }
+    throw lastError;
+}
+
 async function startPlategaSale(ctx) {
     const user = security.getCurrentUser();
     if (!user) {
@@ -127,35 +164,13 @@ async function startPlategaSale(ctx) {
     setSaleModalStatus('Создаю ссылку...');
     let created;
     try {
-        const response = await fetch(PLATEGA_CRM.linkUrl, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-Crm-Key': PLATEGA_CRM.key
-            },
-            body: JSON.stringify({
-                amount: ctx.price,
-                description,
-                platform: ctx.marketplace
-            }),
-            signal: AbortSignal.timeout(15000)
+        created = await requestPaymentLink({
+            amount: ctx.price,
+            description,
+            platform: ctx.marketplace
         });
-        const raw = await response.text();
-        try {
-            created = JSON.parse(raw);
-        } catch (parseError) {
-            throw new Error(response.status === 404
-                ? 'На сайте ещё нет файла crm-link.php. Его нужно залить в public_html.'
-                : 'Сайт не вернул ссылку');
-        }
-        if (!response.ok || !created.ok || !created.url) {
-            throw new Error(created.error || 'Не удалось создать ссылку');
-        }
     } catch (error) {
-        const timedOut = error && (error.name === 'TimeoutError' || error.name === 'AbortError');
-        const message = timedOut
-            ? 'Сайт pshubstore.ru не ответил. Файл crm-link.php нужно залить в public_html.'
-            : (error.message || 'Не удалось создать ссылку');
+        const message = error.message || 'Не удалось создать ссылку';
         setSaleModalStatus(message, true);
         showNotification(message, 'error', 6000);
         return;
