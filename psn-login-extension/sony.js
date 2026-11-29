@@ -16,45 +16,39 @@ function byId(id) {
 function setValue(input, value) {
   input.focus();
   const proto = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  const tracker = input._valueTracker;
+  if (tracker) tracker.setValue('');
   proto.set.call(input, value);
   input.dispatchEvent(new InputEvent('input', { bubbles: true, data: value, inputType: 'insertText' }));
   input.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
+function reallyDisabled(button) {
+  if (!button || button.disabled) return true;
+  if (button.getAttribute('aria-disabled') === 'true') return true;
+  return button.classList.contains('psw-is-disabled');
+}
+
 function findButton(id, words) {
   const by = byId(id);
-  if (by && usable(by)) return by;
+  if (by && usable(by) && !reallyDisabled(by)) return by;
   const buttons = document.querySelectorAll('button, [role="button"]');
   for (const button of buttons) {
-    if (!usable(button)) continue;
+    if (!usable(button) || reallyDisabled(button)) continue;
     const text = (button.innerText || '').replace(/\s+/g, ' ').trim().toLowerCase();
     if (words.some((word) => text === word)) return button;
   }
   return null;
 }
 
-function isBusy(button) {
-  if (!button) return false;
-  if (button.getAttribute('aria-busy') === 'true') return true;
-  return !!button.querySelector('[role="progressbar"], [class*="spinner" i], [class*="loading" i]');
-}
+const clickCount = new Map();
 
-function claim(key, ttl) {
-  return new Promise((resolve) => {
-    chrome.runtime.sendMessage({ type: 'PSHUB_LOCK', key, ttl }, (res) => {
-      if (chrome.runtime.lastError) resolve(false);
-      else resolve(!!res?.ok);
-    });
-  });
-}
-
-async function clickOnce(step, id, words, ttl) {
+function clickOnce(step, id, words) {
+  if ((clickCount.get(step) || 0) >= 1) return false;
   const button = findButton(id, words);
-  if (!button || button.disabled || isBusy(button)) return false;
-  if (!(await claim(step, ttl))) return false;
-  const fresh = findButton(id, words);
-  if (!fresh || fresh.disabled || isBusy(fresh)) return false;
-  fresh.click();
+  if (!button || reallyDisabled(button)) return false;
+  clickCount.set(step, 1);
+  button.click();
   return true;
 }
 
@@ -120,16 +114,10 @@ async function tick() {
   try {
     const creds = await getCreds();
     if (!creds?.login || !creds.password || !creds.secret) return;
-    const attempt = String(creds.createdAt || '');
-    if (sessionStorage.getItem('pshubAttempt') !== attempt) {
-      sessionStorage.setItem('pshubAttempt', attempt);
-      sessionStorage.setItem('pshubReloads', '0');
-    }
 
     const email = byId('signin-entrance-input-signinId');
     const password = byId('signin-password-input-password');
     const otp = [...document.querySelectorAll('input[maxlength="16"]')].find(usable);
-    const confirmButton = findButton('', ['проверить', 'подтвердить', 'verify']);
 
     if (otpSentAt && !usable(email) && !usable(password) && !otp) {
       stage = 'done';
@@ -140,34 +128,26 @@ async function tick() {
     if (usable(email)) {
       stage = 'email';
       if (email.value !== creds.login) setValue(email, creds.login);
-      else await clickOnce('email', 'signin-entrance-button', ['далее', 'next'], 8000);
+      else clickOnce('email', 'signin-entrance-button', ['далее', 'next']);
       return;
     }
 
     if (usable(password)) {
       stage = 'password';
       if (password.value !== creds.password) setValue(password, creds.password);
-      else await clickOnce('password', 'signin-password-button', ['вход', 'войти', 'sign in'], 12000);
+      else clickOnce('password', 'signin-password-button', ['вход', 'войти', 'sign in']);
       return;
     }
 
     if (!otp) return;
-    if (isBusy(confirmButton)) {
-      const reloads = Number(sessionStorage.getItem('pshubReloads') || 0);
-      if (otpSentAt && Date.now() - otpSentAt > 22000 && reloads < 1) {
-        sessionStorage.setItem('pshubReloads', '1');
-        location.reload();
-      }
-      return;
-    }
-    if (secondsLeft() < 18) return;
     const code = await totp(creds.secret);
     if (!code || !usable(otp)) return;
     if (otp.value !== code) {
       setValue(otp, code);
       return;
     }
-    if (await clickOnce(`otp:${code}`, '', ['проверить', 'подтвердить', 'verify'], secondsLeft() * 1000)) {
+    if (secondsLeft() < 12) return;
+    if (clickOnce(`otp:${code}`, '', ['проверить', 'подтвердить', 'verify'])) {
       otpSentAt = Date.now();
     }
   } finally {
