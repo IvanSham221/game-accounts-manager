@@ -38,15 +38,15 @@ function ask(message) {
 }
 
 function readState() {
-  return ask({ type: 'PSHUB_DEACT_GET' }).then((data) => data || { step: 'start', error: '', at: Date.now() });
+  return ask({ type: 'PSHUB_DEACT_GET' }).then((data) => data && data.step ? data : null);
 }
 
 function writeState(step, error) {
   return readState().then((current) => ask({
     type: 'PSHUB_DEACT_SET',
     step,
-    error: error === undefined ? current.error : error,
-    touch: current.step !== step
+    error: error === undefined ? (current && current.error) || '' : error,
+    touch: !current || current.step !== step
   }));
 }
 
@@ -106,11 +106,8 @@ function go(url) {
   const target = '#' + String(url.split('#')[1] || '').split('?')[0];
   if (hashPath() === target) return false;
   const key = 'pshubWent:' + target;
-  if (sessionStorage.getItem(key)) {
-    stop('Деактивация остановлена');
-    return false;
-  }
-  sessionStorage.setItem(key, '1');
+  if (Date.now() - Number(sessionStorage.getItem(key) || 0) < 8000) return false;
+  sessionStorage.setItem(key, String(Date.now()));
   location.assign(url);
   return true;
 }
@@ -144,9 +141,9 @@ async function tick() {
     if (stillSigningIn()) return;
 
     const state = await readState();
-    if (state.step === 'done') return;
-    if (!state.began || Date.now() - state.began > 90000) {
-      stop(state.began ? 'Деактивация не прошла' : '');
+    if (!state || state.step === 'done') return;
+    if (state.began && Date.now() - state.began > 90000) {
+      stop('Деактивация не прошла');
       return;
     }
     const hash = hashPath();
