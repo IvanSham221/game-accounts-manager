@@ -40,6 +40,21 @@ function findPaymentHold(accountId, positionType, positionIndex) {
 }
 window.findPaymentHold = findPaymentHold;
 
+function setSaleModalStatus(message, isError) {
+    const box = document.getElementById('saleModalContent');
+    if (!box) return;
+    let note = document.getElementById('plategaStatus');
+    if (!note) {
+        note = document.createElement('div');
+        note.id = 'plategaStatus';
+        box.appendChild(note);
+    }
+    note.style.cssText = isError
+        ? 'margin-top:14px;padding:12px 14px;border-radius:10px;background:#fef2f2;color:#b91c1c;font-weight:700;'
+        : 'margin-top:14px;padding:12px 14px;border-radius:10px;background:#fef3c7;color:#92400e;font-weight:700;';
+    note.textContent = message;
+}
+
 function marketLabel(code) {
     return MARKET_LABELS[code] || code || '';
 }
@@ -80,6 +95,7 @@ async function startPlategaSale(ctx) {
     }
 
     const description = `${ctx.account.gameName} ${ctx.positionName}`.trim();
+    setSaleModalStatus('Создаю ссылку...');
     let created;
     try {
         const response = await fetch(PLATEGA_CRM.linkUrl, {
@@ -92,14 +108,27 @@ async function startPlategaSale(ctx) {
                 amount: ctx.price,
                 description,
                 platform: ctx.marketplace
-            })
+            }),
+            signal: AbortSignal.timeout(15000)
         });
-        created = await response.json();
+        const raw = await response.text();
+        try {
+            created = JSON.parse(raw);
+        } catch (parseError) {
+            throw new Error(response.status === 404
+                ? 'На сайте ещё нет файла crm-link.php. Его нужно залить в public_html.'
+                : 'Сайт не вернул ссылку');
+        }
         if (!response.ok || !created.ok || !created.url) {
             throw new Error(created.error || 'Не удалось создать ссылку');
         }
     } catch (error) {
-        showNotification(error.message || 'Не удалось создать ссылку', 'error');
+        const timedOut = error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+        const message = timedOut
+            ? 'Сайт pshubstore.ru не ответил. Файл crm-link.php нужно залить в public_html.'
+            : (error.message || 'Не удалось создать ссылку');
+        setSaleModalStatus(message, true);
+        showNotification(message, 'error', 6000);
         return;
     }
 
@@ -128,18 +157,25 @@ async function startPlategaSale(ctx) {
         dismissed: false
     };
 
-    const ref = firebase.database().ref('paymentHolds/' + hold.id);
-    const tx = await ref.transaction((current) => {
-        if (current && current.status === 'pending' && Number(current.expiresAt) > Date.now()) {
-            return;
-        }
-        return hold;
-    });
-    if (!tx.committed) {
-        showNotification('Эту позицию уже держит другой менеджер', 'warning');
-        return;
+    let reserved = false;
+    try {
+        const ref = firebase.database().ref('paymentHolds/' + hold.id);
+        const tx = await ref.transaction((current) => {
+            if (current && current.status === 'pending' && Number(current.expiresAt) > Date.now()) {
+                return;
+            }
+            return hold;
+        });
+        reserved = Boolean(tx.committed);
+    } catch (error) {
+        reserved = false;
+    }
+    if (!reserved) {
+        setSaleModalStatus('Ссылка создана, но позиция не зарезервировалась. Обнови страницу и проверь, не занята ли она.', true);
     }
 
+    window.paymentHolds = (window.paymentHolds || []).filter((item) => item.id !== hold.id);
+    if (reserved) window.paymentHolds.push(hold);
     await copyPaymentLink(created.url);
     const box = document.getElementById('saleModalContent');
     if (box) {
@@ -147,7 +183,9 @@ async function startPlategaSale(ctx) {
             <h2 style="text-align:center;margin-bottom:12px;">Ссылка на оплату</h2>
             <p style="text-align:center;color:#64748b;margin-bottom:14px;">${description} · ${moneyLabel(ctx.price)} · ${marketLabel(ctx.marketplace)}</p>
             <input id="plategaLinkField" readonly value="${created.url.replace(/"/g, '&quot;')}" style="width:100%;padding:12px;border:2px solid #e2e8f0;border-radius:8px;font-size:14px;">
-            <p style="margin:12px 0;color:#92400e;font-size:14px;">Ссылка уже скопирована. Позиция жёлтая 30 минут, данные откроются после оплаты.</p>
+            <p style="margin:12px 0;color:#92400e;font-size:14px;">${reserved
+                ? 'Ссылка уже скопирована. Позиция жёлтая 30 минут, данные откроются после оплаты.'
+                : 'Ссылка уже скопирована. Позиция не зарезервировалась — обнови страницу и проверь, не занята ли она.'}</p>
             <button type="button" class="btn btn-success" id="plategaCopyAgain" style="width:100%;padding:14px;">Скопировать ещё раз</button>
         `;
         document.getElementById('plategaCopyAgain').onclick = async () => {

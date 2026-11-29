@@ -11001,6 +11001,10 @@ function toggleCartPosition(accountId, positionType, positionIndex, positionName
         showNotification('Эта позиция уже продана', 'warning');
         return;
     }
+    if (getPositionHold(accountId, positionType, positionIndex)) {
+        showNotification('Позиция ждёт оплату Platega. Пока её нельзя продать.', 'warning');
+        return;
+    }
     
     // Ищем в корзине
     const cartIndex = massSaleCart.findIndex(p => 
@@ -12192,7 +12196,9 @@ function generateSimplePositionButtons(account, positionType, positionName, posi
 
     for (let i = 1; i <= positionCount; i++) {
         const saleInfo = getPositionSaleInfo(account.id, positionType, i);
+        const holdInfo = getPositionHold(account.id, positionType, i);
         const isSold = !!saleInfo;
+        const isHeld = !!holdInfo && !isSold;
         const inCart = isInCart(account.id, positionType, i);
 
         let saleDate = '';
@@ -12234,6 +12240,18 @@ function generateSimplePositionButtons(account, positionType, positionName, posi
                         </button>
                     </div>
                     ${saleDate ? `<div class="position-date">${saleDate}</div>` : ''}
+                </div>
+            `);
+        } else if (isHeld) {
+            buttons.push(`
+                <div class="position-wrapper">
+                    <div class="position-slot">
+                        <button class="position-main-btn held"
+                                onclick="handlePositionClick(${account.id}, '${positionType}', '${positionName}', ${i})"
+                                title="Ожидает оплату Platega">
+                            ${i}<small>${positionLabel}</small>
+                        </button>
+                    </div>
                 </div>
             `);
         } else {

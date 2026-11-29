@@ -1628,7 +1628,7 @@ body.dark-theme .section .stat-label {
     gap: 10px;
     transform: translateX(150%);
     transition: transform 0.4s cubic-bezier(0.68, -0.55, 0.265, 1.55);
-    z-index: 9999;
+    z-index: 100001;
     max-width: 400px;
 }
 
@@ -5703,6 +5703,11 @@ body.dark-theme .autocomplete-item div {
 .position-main-btn.sold {
     background: linear-gradient(135deg, #f87171, #ef4444);
     min-width: 48px;
+    border-radius: 12px;
+}
+
+.position-main-btn.held {
+    background: linear-gradient(135deg, #f59e0b, #d97706);
     border-radius: 12px;
 }
 
