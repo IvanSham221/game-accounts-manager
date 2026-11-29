@@ -445,6 +445,9 @@ h3 {
 .position-single.held {
     background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
     color: white;
+    flex-direction: column;
+    line-height: 1.05;
+    gap: 1px;
 }
 
 .position-single.sold:hover {
@@ -6039,6 +6042,14 @@ body.dark-theme .autocomplete-item div {
 .position-main-btn.held {
     background: linear-gradient(135deg, #f59e0b, #d97706);
     border-radius: 12px;
+    min-width: 52px;
+}
+
+.position-hold-min {
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0;
+    opacity: 0.95;
 }
 
 .position-main-btn:hover {

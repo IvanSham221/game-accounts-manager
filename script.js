@@ -3058,7 +3058,7 @@ function openAccountEditModal(accountId) {
                     <button id="toggleDeactivationBtn"
                             class="deact-btn ${account.deactivated ? 'deact-btn-on' : ''}"
                             onclick="toggleAccountDeactivation(${account.id})">
-                        ${account.deactivated ? 'Активировать' : 'Деактивировать'}
+                        ${account.deactivated ? 'Снять отметку' : 'Деактивировать'}
                     </button>
                     <button id="autoDeactivateBtn"
                             class="deact-btn deact-btn-auto"
@@ -3195,7 +3195,7 @@ function paintDeactivation(account) {
     if (row) row.hidden = !account?.deactivated;
     if (btn) {
         btn.className = 'deact-btn' + (account?.deactivated ? ' deact-btn-on' : '');
-        btn.textContent = account?.deactivated ? 'Активировать' : 'Деактивировать';
+        btn.textContent = account?.deactivated ? 'Снять отметку' : 'Деактивировать';
     }
 }
 
@@ -3223,7 +3223,7 @@ function toggleAccountDeactivation(accountId) {
         }
     } else {
         // Активируем
-        if (confirm('Активировать этот аккаунт?')) {
+        if (confirm('Снять отметку деактивации?')) {
             accounts[accountIndex] = {
                 ...accounts[accountIndex],
                 deactivated: false,
@@ -4240,6 +4240,21 @@ function clearSearchFields() {
 // ============================================
 // СИСТЕМА ПРОДАЖ
 // ============================================
+
+function holdMinutesLeft(hold) {
+    const left = Math.ceil((Number(hold?.expiresAt) - Date.now()) / 60000);
+    return Math.max(1, left || 1);
+}
+
+function paintHoldMinutes() {
+    document.querySelectorAll('[data-hold-until]').forEach((node) => {
+        const left = Math.max(1, Math.ceil((Number(node.dataset.holdUntil) - Date.now()) / 60000));
+        const label = left + ' мин';
+        if (node.textContent !== label) node.textContent = label;
+    });
+}
+
+setInterval(paintHoldMinutes, 20000);
 
 function getPositionHold(accountId, positionType, positionIndex) {
     if (typeof window.findPaymentHold === 'function') {
@@ -7848,8 +7863,9 @@ function generatePositionsHTML(account, positionType, positionName, positionLabe
         return `
             <div class="position-single ${soldClass} ${heldClass} ${adminClass}" 
                  onclick="handlePositionClick(${account.id}, '${positionType}', '${positionName}', ${positionNumber})"
-                 title="${isSold ? `Продано: ${displayDate}${saleInfo.soldByName ? '\nМенеджер: ' + saleInfo.soldByName : ''}` : isHeld ? 'Ожидает оплату Platega' : 'Свободно'}">
+                 title="${isSold ? `Продано: ${displayDate}${saleInfo.soldByName ? '\nМенеджер: ' + saleInfo.soldByName : ''}` : isHeld ? `Ждёт оплату ещё ${holdMinutesLeft(holdInfo)} мин` : 'Свободно'}">
                 ${positionNumber}
+                ${isHeld ? `<span class="position-hold-min" data-hold-until="${Number(holdInfo.expiresAt)}">${holdMinutesLeft(holdInfo)} мин</span>` : ''}
                 ${isSold ? `
                     <div class="position-sale-info">
                         <div class="position-sale-date">${displayDate}</div>
@@ -12296,8 +12312,8 @@ function generateSimplePositionButtons(account, positionType, positionName, posi
                     <div class="position-slot">
                         <button class="position-main-btn held"
                                 onclick="handlePositionClick(${account.id}, '${positionType}', '${positionName}', ${i})"
-                                title="Ожидает оплату Platega">
-                            ${i}<small>${positionLabel}</small>
+                                title="${positionName} · ждёт оплату ещё ${holdMinutesLeft(holdInfo)} мин">
+                            ${i}<small class="position-hold-min" data-hold-until="${Number(holdInfo.expiresAt)}">${holdMinutesLeft(holdInfo)} мин</small>
                         </button>
                     </div>
                 </div>
