@@ -6587,8 +6587,33 @@ function loginPsnAccount(accountId) {
     setTimeout(() => {
         if (answered) return;
         window.removeEventListener('message', onMessage);
-        showNotification('Поставь расширение «PS Hub — вход в PSN» из папки psn-login-extension', 'warning', 7000);
+        showPsnInstallHint();
     }, 700);
+}
+
+function showPsnInstallHint() {
+    let hint = document.getElementById('psnInstallHint');
+    if (!hint) {
+        hint = document.createElement('div');
+        hint.id = 'psnInstallHint';
+        hint.style.cssText = 'position:fixed;inset:0;z-index:100002;background:rgba(15,23,42,.35);display:flex;align-items:center;justify-content:center;padding:20px;';
+        document.body.appendChild(hint);
+    }
+    hint.innerHTML = `
+        <div class="pay-sheet" style="width:min(380px,100%);background:var(--panel);border:1px solid var(--panel-border);border-radius:22px;padding:22px;box-shadow:var(--shadow-hover);">
+            <div class="pay-sheet-kicker">Один раз</div>
+            <div class="sale-sheet-title">Расширение для входа</div>
+            <ol style="margin:0;padding-left:18px;color:var(--dark);font-weight:600;display:flex;flex-direction:column;gap:8px;">
+                <li>Открой <b>chrome://extensions</b></li>
+                <li>Включи режим разработчика</li>
+                <li>Загрузить распакованное → папка <b>psn-login-extension</b></li>
+            </ol>
+            <div class="pay-sheet-actions">
+                <button type="button" class="pay-sheet-btn-primary" id="psnInstallClose">Понятно</button>
+            </div>
+        </div>
+    `;
+    document.getElementById('psnInstallClose').onclick = () => hint.remove();
 }
 
 function openPSNCodeModal(accountId) {
