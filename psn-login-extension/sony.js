@@ -41,10 +41,33 @@ function findButton(id, words) {
   return null;
 }
 
+function visible(el) {
+  if (!el || el.getAttribute('aria-hidden') === 'true') return false;
+  const rect = el.getBoundingClientRect();
+  return rect.width > 8 && rect.height > 8;
+}
+
+function walk(root, visit) {
+  const nodes = root.querySelectorAll ? root.querySelectorAll('*') : [];
+  for (const el of nodes) {
+    visit(el);
+    if (el.shadowRoot) walk(el.shadowRoot, visit);
+  }
+}
+
 function findRemind() {
-  const marked = document.querySelector('[qa="remind-later"], [data-qa="remind-later"]');
-  if (marked && usable(marked) && !reallyDisabled(marked)) return marked;
-  return findButton('', ['напомнить позже', 'remind me later']);
+  let best = null;
+  walk(document, (el) => {
+    const qa = (el.getAttribute('qa') || el.getAttribute('data-qa') || '').toLowerCase();
+    const text = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const marked = qa === 'remind-later';
+    const labeled = text === 'напомнить позже' || text === 'remind me later';
+    if (!marked && !labeled) return;
+    const target = el.closest('button, [role="button"], a') || el;
+    if (!visible(target) || reallyDisabled(target)) return;
+    if (!best || target.matches('button, [role="button"]')) best = target;
+  });
+  return best;
 }
 
 const clickCount = new Map();
@@ -103,31 +126,39 @@ function secondsLeft() {
 
 function getCreds() {
   return new Promise((resolve) => {
-    chrome.runtime.sendMessage({ type: 'PSHUB_LOGIN_GET' }, (creds) => {
-      if (chrome.runtime.lastError) resolve(null);
-      else resolve(creds || null);
-    });
+    const timer = setTimeout(() => resolve(null), 1500);
+    try {
+      chrome.runtime.sendMessage({ type: 'PSHUB_LOGIN_GET' }, (creds) => {
+        clearTimeout(timer);
+        if (chrome.runtime.lastError) resolve(null);
+        else resolve(creds || null);
+      });
+    } catch (error) {
+      clearTimeout(timer);
+      resolve(null);
+    }
   });
 }
 
 let ticking = false;
 let otpSentAt = 0;
+let loginDone = false;
+let remindClickedAt = 0;
 
 async function tick() {
-  if (stage === 'done' || ticking) return;
-  if (!/sony/.test(location.hostname)) return;
+  if (ticking) return;
+  if (!/sony|playstation/.test(location.hostname)) return;
   ticking = true;
   try {
     const later = findRemind();
     if (later) {
-      if ((clickCount.get('passkey-later') || 0) < 1) {
-        clickCount.set('passkey-later', 1);
+      if (Date.now() - remindClickedAt > 1000) {
+        remindClickedAt = Date.now();
         later.click();
       }
-      stage = 'done';
-      chrome.runtime.sendMessage({ type: 'PSHUB_LOGIN_CLEAR' });
       return;
     }
+    if (loginDone || !/sony/.test(location.hostname)) return;
 
     const creds = await getCreds();
     if (!creds?.login || !creds.password || !creds.secret) return;
@@ -137,8 +168,7 @@ async function tick() {
     const otp = [...document.querySelectorAll('input[maxlength="16"]')].find(usable);
 
     if (otpSentAt && !usable(email) && !usable(password) && !otp) {
-      if (Date.now() - otpSentAt < 12000) return;
-      stage = 'done';
+      loginDone = true;
       chrome.runtime.sendMessage({ type: 'PSHUB_LOGIN_CLEAR' });
       return;
     }
