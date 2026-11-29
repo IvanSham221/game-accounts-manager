@@ -3702,6 +3702,12 @@ body.dark-theme .burger-btn:hover {
     flex: 0 0 auto;
 }
 
+.account-simple-login-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
 .account-simple-login {
     font-size: 1.05rem;
     font-weight: 800;
@@ -3709,6 +3715,19 @@ body.dark-theme .burger-btn:hover {
     cursor: pointer;
     letter-spacing: -0.02em;
     word-break: break-word;
+}
+
+.account-login-btn {
+    border: 1px solid var(--panel-border);
+    background: var(--light);
+    color: var(--dark);
+    border-radius: 999px;
+    padding: 4px 10px;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+    flex: 0 0 auto;
 }
 
 .account-simple-login:hover {

@@ -2686,6 +2686,7 @@ function displayAccounts(accountsToShow = accounts) {
             </div>
             
             <div class="account-actions">
+                <button class="btn btn-primary btn-small" onclick="loginPsnAccount(${account.id})">Войти</button>
                 <button class="btn btn-primary btn-small" onclick="editAccount(${account.id})">✏️ Редактировать</button>
                 <button class="btn btn-danger btn-small" onclick="deleteAccount(${account.id})">🗑️ Удалить</button>
             </div>
@@ -2747,6 +2748,7 @@ function displayFreeAccounts() {
             </div>
             
             <div class="account-actions">
+                <button class="btn btn-primary btn-small" onclick="loginPsnAccount(${account.id})">Войти</button>
                 <button class="btn btn-success btn-small" onclick="attachGameToAccount(${account.id})">🎮 Привязать игру</button>
                 <button class="btn btn-primary btn-small" onclick="editAccount(${account.id})">✏️ Редактировать</button>
                 <button class="btn btn-danger btn-small" onclick="deleteAccount(${account.id})">🗑️ Удалить</button>
@@ -4417,8 +4419,11 @@ function displaySearchResults(accountsList, gameName, options = {}) {
                         <div class="account-simple-identity">
                             ${coverHtml}
                             <div>
-                                <div class="account-simple-login" onclick="openAccountEditModal(${account.id})">
-                                    ${account.psnLogin}
+                                <div class="account-simple-login-row">
+                                    <div class="account-simple-login" onclick="openAccountEditModal(${account.id})">
+                                        ${account.psnLogin}
+                                    </div>
+                                    <button type="button" class="account-login-btn" onclick="event.stopPropagation(); loginPsnAccount(${account.id})">Войти</button>
                                 </div>
                                 <span class="account-simple-game">${account.gameName || 'Свободный'}</span>
                             </div>
@@ -6545,6 +6550,47 @@ setInterval(() => {
 // ============================================
 
 // Открытие модального окна с PSN кодом
+function loginPsnAccount(accountId) {
+    const account = accounts.find((item) => sameId(item.id, accountId));
+    if (!account) {
+        showNotification('Аккаунт не найден', 'error');
+        return;
+    }
+    if (!account.psnLogin || !account.psnPassword) {
+        showNotification('У аккаунта нет логина или пароля', 'warning');
+        return;
+    }
+    const secret = String(account.psnAuthenticator || '').trim();
+    if (!secret || typeof TOTP === 'undefined' || !TOTP.isValidSecret(secret)) {
+        showNotification('Нет ключа 30-секундного кода', 'warning');
+        return;
+    }
+
+    let answered = false;
+    const onMessage = (event) => {
+        if (event.source !== window || event.data?.type !== 'PSHUB_LOGIN_ACK') return;
+        answered = true;
+        window.removeEventListener('message', onMessage);
+        if (!event.data.ok) {
+            showNotification('Расширение не открыло вход PlayStation', 'error', 6000);
+        }
+    };
+    window.addEventListener('message', onMessage);
+    window.postMessage({
+        type: 'PSHUB_LOGIN',
+        payload: {
+            login: account.psnLogin,
+            password: account.psnPassword,
+            secret
+        }
+    }, '*');
+    setTimeout(() => {
+        if (answered) return;
+        window.removeEventListener('message', onMessage);
+        showNotification('Поставь расширение «PS Hub — вход в PSN» из папки psn-login-extension', 'warning', 7000);
+    }, 700);
+}
+
 function openPSNCodeModal(accountId) {
     const account = accounts.find(acc => acc.id === accountId);
     if (!account) {
