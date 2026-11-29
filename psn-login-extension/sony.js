@@ -21,16 +21,25 @@ function setValue(input, value) {
 }
 
 function clickLabel(words) {
-  const buttons = document.querySelectorAll('button');
+  const buttons = document.querySelectorAll('button, [role="button"]');
   for (const button of buttons) {
     if (button.disabled || !usable(button)) continue;
-    const text = (button.innerText || '').trim().toLowerCase();
+    const text = (button.innerText || '').replace(/\s+/g, ' ').trim().toLowerCase();
     if (words.some((word) => text === word)) {
       button.click();
       return true;
     }
   }
   return false;
+}
+
+function clickStep(id, words) {
+  const button = byId(id);
+  if (button && !button.disabled && usable(button)) {
+    button.click();
+    return true;
+  }
+  return clickLabel(words);
 }
 
 function base32ToBytes(base32) {
@@ -97,14 +106,14 @@ async function tick() {
   if (usable(email)) {
     stage = 'email';
     if (email.value !== creds.login) setValue(email, creds.login);
-    else clickLabel(['далее', 'next']);
+    else clickStep('signin-entrance-button', ['далее', 'next']);
     return;
   }
 
   if (usable(password)) {
     stage = 'password';
     if (password.value !== creds.password) setValue(password, creds.password);
-    else clickLabel(['войти', 'sign in']);
+    else clickStep('signin-password-button', ['вход', 'войти', 'sign in']);
     return;
   }
 
@@ -113,7 +122,7 @@ async function tick() {
     const code = await totp(creds.secret);
     if (!code) return;
     if (otp.value !== code) setValue(otp, code);
-    else if (clickLabel(['подтвердить', 'verify', 'далее', 'next'])) {
+    else if (clickLabel(['проверить', 'подтвердить', 'verify', 'далее', 'next', 'продолжить', 'continue'])) {
       stage = 'done';
       chrome.runtime.sendMessage({ type: 'PSHUB_LOGIN_CLEAR' });
     }
