@@ -1375,7 +1375,7 @@ h3 {
 }
 
 #editForm .flip {
-    height: 78px;
+    height: 44px;
     cursor: pointer;
 }
 
@@ -1392,8 +1392,8 @@ h3 {
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 10px 14px;
-    border-radius: 16px;
+    padding: 0 12px;
+    border-radius: 12px;
     border: 1px solid var(--panel-border);
     background: #fff;
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
@@ -1424,10 +1424,6 @@ h3 {
 }
 
 #editForm .flip-back {
-    flex-direction: column;
-    align-items: stretch;
-    justify-content: center;
-    gap: 4px;
     background: #f8fafc;
     cursor: text;
     transform: rotateY(-90deg);
@@ -1442,24 +1438,27 @@ h3 {
     transition-delay: 0.14s;
 }
 
-#editForm .flip-label {
-    font-size: 10px;
-    font-weight: 800;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: #64748b;
-}
-
-#editForm .flip-back-row {
+#editForm .flip-auth {
+    grid-column: 1 / -1;
     display: flex;
     align-items: center;
     gap: 8px;
-    min-width: 0;
 }
 
-#editForm .flip-back .btn {
+#editForm .flip-auth .flip { flex: 1; }
+
+#editForm .flip-code {
     flex: none;
-    padding: 6px 10px;
+    height: 44px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--primary);
+    color: #fff;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
 }
 
 #editForm .flip-input {

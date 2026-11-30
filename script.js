@@ -2919,11 +2919,7 @@ function editFlipCard(id, title, value, options) {
             <div class="flip-inner">
                 <div class="flip-face flip-front">${title}</div>
                 <div class="flip-face flip-back">
-                    <span class="flip-label">${title}</span>
-                    <div class="flip-back-row">
-                        <input type="text" id="${id}" value="${attrText(text)}" class="flip-input">
-                        ${opts.extra || ''}
-                    </div>
+                    <input type="text" id="${id}" value="${attrText(text)}" class="flip-input">
                 </div>
             </div>
         </div>`;
@@ -2964,12 +2960,10 @@ function openAccountEditModal(accountId) {
             ${editFlipCard('editBackupEmail', 'Резервная почта', account.backupEmail)}
             ${editFlipCard('editBirthDate', 'Дата рождения', account.birthDate)}
             ${editFlipCard('editPsnCodes', 'Коды', account.psnCodes, { wide: true })}
-            ${editFlipCard('editPsnAuthenticator', 'Аутентификатор', account.psnAuthenticator, {
-                wide: true,
-                extra: account.psnAuthenticator
-                    ? `<button type="button" class="btn btn-primary btn-small" onclick="openPSNCodeModal(${account.id})">Код</button>`
-                    : ''
-            })}
+            <div class="flip-auth">
+                ${editFlipCard('editPsnAuthenticator', 'Аутентификатор', account.psnAuthenticator)}
+                ${account.psnAuthenticator ? `<button type="button" class="flip-code" onclick="openPSNCodeModal(${account.id})">Код</button>` : ''}
+            </div>
         </div>
         
         <div class="positions-section">
