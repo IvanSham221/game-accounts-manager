@@ -3621,7 +3621,7 @@ function pickManagerGame(index) {
 // ============================================================
 // ПОИСК ПО ИГРЕ
 // ============================================================
-async function searchByGame(silent = false) {
+async function searchByGame(silent = false, quiet = false) {
     const searchInput = document.getElementById('managerGameSearch');
     const searchTerm = searchInput.value.trim();
     
@@ -3647,16 +3647,15 @@ async function searchByGame(silent = false) {
     
     console.log(`✅ Найдена игра: "${foundGame.name}"`);
     
-    // ============================================================
-    // ПОКАЗЫВАЕМ ЗАГРУЗКУ
-    // ============================================================
     const resultsContainer = document.getElementById('searchResults');
-    resultsContainer.innerHTML = `
-        <div style="text-align: center; padding: 40px; color: #64748b;">
-            <div style="font-size: 2em; margin-bottom: 15px;">⏳</div>
-            <div>Загрузка аккаунтов и продаж для "${foundGame.name}"...</div>
-        </div>
-    `;
+    if (!quiet && resultsContainer) {
+        resultsContainer.innerHTML = `
+            <div style="text-align: center; padding: 40px; color: #64748b;">
+                <div style="font-size: 2em; margin-bottom: 15px;">⏳</div>
+                <div>Загрузка аккаунтов и продаж для "${foundGame.name}"...</div>
+            </div>
+        `;
+    }
     
     // ===== ЗАГРУЖАЕМ АККАУНТЫ =====
     const loadedAccounts = window.loadAccountsOnDemand
@@ -3717,7 +3716,7 @@ async function searchByGame(silent = false) {
     
     document.getElementById('statsSection').style.display = 'none';
     updateToggleButtonUI();
-    displaySearchResults(gameAccounts, foundGame.name);
+    displaySearchResults(gameAccounts, foundGame.name, quiet ? { animate: false } : {});
     
     searchInput.value = foundGame.name;
     rememberManagerSearch(foundGame.name);
@@ -3726,6 +3725,33 @@ async function searchByGame(silent = false) {
         showNotification(`По игре "${foundGame.name}" не найдено аккаунтов`, 'info');
     }
 }
+
+function managerModalOpen() {
+    return ['saleModal', 'editModal', 'editFreeModal'].some((id) => {
+        const node = document.getElementById(id);
+        return node && node.style.display === 'block';
+    });
+}
+
+function refreshOpenGameSearch() {
+    if (!window.location.pathname.includes('manager.html')) return;
+    if (document.visibilityState !== 'visible') return;
+    if (managerModalOpen() || window.__saleSaving) return;
+    const input = document.getElementById('managerGameSearch');
+    const term = input && input.value.trim();
+    if (!term) return;
+    const exact = (games || []).filter((game) => String(game.name || '').toLowerCase() === term.toLowerCase());
+    if (exact.length !== 1) return;
+    searchByGame(true, true);
+}
+
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    const now = Date.now();
+    if (now - (window.__gameRefreshAt || 0) < 4000) return;
+    window.__gameRefreshAt = now;
+    refreshOpenGameSearch();
+});
 
 function rememberManagerSearch(term) {
     const value = String(term || '').trim();
