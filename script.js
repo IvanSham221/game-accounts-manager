@@ -7419,6 +7419,27 @@ function displayFilteredGames(filteredGames) {
 // ============================================================
 // УДАЛЕНИЕ ПРОДАЖИ (С ПРИНУДИТЕЛЬНОЙ СИНХРОНИЗАЦИЕЙ)
 // ============================================================
+async function compactSalesAfterDelete(removed) {
+    if (!removed || removed.isFreeSale || removed.isTransplanted || !removed.positionType) return;
+    if (firebaseSync && Array.isArray(firebaseSync._allSales)) {
+        firebaseSync._allSales = firebaseSync._allSales.filter((item) => String(item.id) !== String(removed.id));
+    }
+    const siblings = sales
+        .filter((item) => sameId(item.accountId, removed.accountId)
+            && item.positionType === removed.positionType
+            && !item.isTransplanted
+            && !item.isFreeSale)
+        .sort((a, b) => Number(a.positionIndex) - Number(b.positionIndex) || String(a.datetime || '').localeCompare(String(b.datetime || '')));
+    for (let i = 0; i < siblings.length; i++) {
+        const nextIndex = i + 1;
+        if (Number(siblings[i].positionIndex) === nextIndex) continue;
+        siblings[i].positionIndex = nextIndex;
+        if (window.dataSync && window.dataSync.saveSale) {
+            await window.dataSync.saveSale(siblings[i]);
+        }
+    }
+}
+
 async function deleteSale(saleId) {
     console.log(`🗑️ Пытаюсь удалить продажу: ${saleId}`);
     
@@ -7489,6 +7510,8 @@ async function deleteSale(saleId) {
                 console.warn('⚠️ Не удалось обновить кэш:', e);
             }
         }
+
+        await compactSalesAfterDelete(sale);
         
         // ===== 5. ЗАКРЫВАЕМ МОДАЛЬНОЕ ОКНО =====
         closeSaleModal();
@@ -8488,6 +8511,8 @@ async function deleteSaleFromReports(saleId) {
                 console.warn('⚠️ Не удалось обновить кэш:', refreshError);
             }
         }
+
+        await compactSalesAfterDelete(sale);
         
         // ===== 5. ОБНОВЛЯЕМ UI =====
         // Обновляем результаты поиска
