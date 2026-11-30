@@ -7453,6 +7453,43 @@ async function compactSalesAfterDelete(removed) {
     }
 }
 
+function forgetSaleLocally(saleId) {
+    const id = String(saleId);
+    sales = sales.filter((item) => String(item.id) !== id);
+    window.sales = sales;
+    if (window.firebaseSync && Array.isArray(window.firebaseSync._allSales)) {
+        window.firebaseSync._allSales = window.firebaseSync._allSales.filter((item) => String(item.id) !== id);
+    }
+    try {
+        if (typeof safeSaveSales === 'function') safeSaveSales(sales);
+    } catch (error) {}
+}
+
+function redrawAfterSaleDelete() {
+    const saved = window.lastPositionSearch;
+    if (saved && Array.isArray(saved.accounts) && document.getElementById('searchResults')) {
+        displaySearchResults(saved.accounts, saved.title || '', { animate: false });
+        if (typeof updateToggleButtonUI === 'function') updateToggleButtonUI();
+    }
+    if (window.location.pathname.includes('reports.html') && typeof generateReport === 'function') {
+        generateReport();
+    }
+    if (window.location.pathname.includes('sales.html') && typeof renderSalesPage === 'function') {
+        renderSalesPage();
+    }
+}
+
+async function removeSaleRecord(saleId) {
+    const refPath = 'sales/' + saleId;
+    if (firebaseSync && firebaseSync.db) {
+        await firebaseSync.db.ref(refPath).remove();
+        return;
+    }
+    if (firebase && firebase.database) {
+        await firebase.database().ref(refPath).remove();
+    }
+}
+
 async function deleteSale(saleId) {
     console.log(`🗑️ Пытаюсь удалить продажу: ${saleId}`);
     
@@ -7462,7 +7499,7 @@ async function deleteSale(saleId) {
         return;
     }
     
-    const sale = sales.find(s => s.id === saleId);
+    const sale = sales.find(s => String(s.id) === String(saleId));
     if (!sale) {
         console.error(`❌ Продажа с ID ${saleId} не найдена`);
         showNotification('Продажа не найдена', 'error');
@@ -7474,96 +7511,13 @@ async function deleteSale(saleId) {
     }
     
     try {
-        console.log(`✅ Начинаю удаление продажи ${saleId}...`);
-        
-        // ===== 1. УДАЛЯЕМ ИЗ FIREBASE =====
-        let firebaseDeleted = false;
-        
-        if (firebaseSync && firebaseSync.db) {
-            try {
-                await firebaseSync.db.ref('sales/' + saleId).remove();
-                firebaseDeleted = true;
-                console.log(`✅ Продажа удалена из Firebase: ${saleId}`);
-            } catch (firebaseError) {
-                console.error('❌ Ошибка удаления из Firebase:', firebaseError);
-            }
-        } else if (firebase && firebase.database) {
-            try {
-                const db = firebase.database();
-                await db.ref('sales/' + saleId).remove();
-                firebaseDeleted = true;
-                console.log(`✅ Продажа удалена из Firebase: ${saleId}`);
-            } catch (error) {
-                console.error('❌ Ошибка удаления из Firebase:', error);
-            }
-        }
-        
-        // ===== 2. УДАЛЯЕМ ИЗ ЛОКАЛЬНОГО МАССИВА =====
-        const originalCount = sales.length;
-        sales = sales.filter(s => s.id !== saleId);
-        console.log(`✅ Удалено из памяти. Было: ${originalCount}, стало: ${sales.length}`);
-        
-        // ===== 3. СОХРАНЯЕМ ЛОКАЛЬНО =====
-        localStorage.setItem('sales', JSON.stringify(sales));
-        console.log('✅ Сохранено в localStorage');
-        
-        // ===== 4. ПРИНУДИТЕЛЬНО ОБНОВЛЯЕМ КЭШ =====
-        if (firebase && firebase.database) {
-            try {
-                const snapshot = await firebase.database().ref('sales').once('value');
-                if (snapshot.exists()) {
-                    const salesObj = snapshot.val();
-                    const freshSales = Object.values(salesObj || {});
-                    sales = freshSales;
-                    window.sales = freshSales;
-                    localStorage.setItem('sales', JSON.stringify(freshSales));
-                    console.log(`✅ Кэш обновлен: ${freshSales.length} продаж`);
-                }
-            } catch (e) {
-                console.warn('⚠️ Не удалось обновить кэш:', e);
-            }
-        }
-
-        await compactSalesAfterDelete(sale);
-        
-        // ===== 5. ЗАКРЫВАЕМ МОДАЛЬНОЕ ОКНО =====
+        await removeSaleRecord(saleId);
+        forgetSaleLocally(saleId);
         closeSaleModal();
-        
-        // ===== 6. ОБНОВЛЯЕМ ОТОБРАЖЕНИЕ =====
-        const searchInput = document.getElementById('managerGameSearch');
-        if (searchInput && searchInput.value.trim()) {
-            await searchByGame(true);
-        }
-        
-        // ===== 7. ПРИНУДИТЕЛЬНАЯ ПРОВЕРКА =====
-        setTimeout(async () => {
-            try {
-                const db = firebase.database();
-                const snapshot = await db.ref('sales').once('value');
-                if (snapshot.exists()) {
-                    const salesObj = snapshot.val();
-                    const freshSales = Object.values(salesObj || {});
-                    if (freshSales.length !== sales.length) {
-                        sales = freshSales;
-                        window.sales = freshSales;
-                        localStorage.setItem('sales', JSON.stringify(freshSales));
-                        if (searchInput && searchInput.value.trim()) {
-                            await searchByGame(true);
-                        }
-                    }
-                }
-            } catch (e) {
-                console.warn('⚠️ Проверка синхронизации не удалась:', e);
-            }
-        }, 3000);
-        
-        // ===== 8. УВЕДОМЛЕНИЕ =====
-        if (firebaseDeleted) {
-            showNotification(`Продажа "${sale.accountLogin}" удалена из облака! 🗑️`, 'success');
-        } else {
-            showNotification(`Продажа "${sale.accountLogin}" удалена локально 🗑️`, 'info');
-        }
-        
+        redrawAfterSaleDelete();
+        showNotification(`Продажа "${sale.accountLogin}" удалена`, 'success');
+        await compactSalesAfterDelete(sale);
+        redrawAfterSaleDelete();
     } catch (error) {
         console.error('❌ Критическая ошибка при удалении продажи:', error);
         showNotification('Ошибка при удалении продажи ❌', 'error');
@@ -8450,7 +8404,7 @@ async function deleteSaleFromReports(saleId) {
         return;
     }
     
-    const sale = sales.find(s => s.id === saleId);
+    const sale = sales.find(s => String(s.id) === String(saleId));
     if (!sale) {
         console.error(`❌ Продажа ${saleId} не найдена`);
         showNotification('Продажа не найдена', 'error');
@@ -8462,139 +8416,15 @@ async function deleteSaleFromReports(saleId) {
     }
     
     try {
-        console.log(`✅ Начинаю удаление продажи ${saleId}...`);
-        
-        // ===== 1. УДАЛЯЕМ ИЗ FIREBASE =====
-        let firebaseDeleted = false;
-        let firebaseError = null;
-        
-        if (firebase && firebase.database) {
-            try {
-                const db = firebase.database();
-                await db.ref('sales/' + saleId).remove();
-                firebaseDeleted = true;
-                console.log(`✅ Продажа удалена из Firebase: ${saleId}`);
-            } catch (error) {
-                firebaseError = error;
-                console.error('❌ Ошибка удаления из Firebase:', error);
-            }
-        } else if (window.dataSync && window.dataSync.saveData) {
-            try {
-                // Удаляем из локального массива
-                sales = sales.filter(s => s.id !== saleId);
-                await window.dataSync.saveData('sales', sales);
-                firebaseDeleted = true;
-                console.log('✅ Продажи синхронизированы через dataSync');
-            } catch (error) {
-                firebaseError = error;
-                console.error('❌ Ошибка синхронизации:', error);
-            }
-        }
-        
-        // ===== 2. УДАЛЯЕМ ИЗ ЛОКАЛЬНОГО МАССИВА =====
-        const originalCount = sales.length;
-        sales = sales.filter(s => s.id !== saleId);
-        console.log(`✅ Удалено из памяти. Было: ${originalCount}, стало: ${sales.length}`);
-        
-        // ===== 3. ОБНОВЛЯЕМ LOCALSTORAGE =====
-        localStorage.setItem('sales', JSON.stringify(sales));
-        console.log('✅ Сохранено в localStorage');
-        
-        // ===== 4. ПРИНУДИТЕЛЬНО ОБНОВЛЯЕМ КЭШ =====
-        // Очищаем кэш Firebase
-        if (firebase && firebase.database) {
-            try {
-                // Принудительно перезагружаем данные из Firebase
-                const snapshot = await firebase.database().ref('sales').once('value');
-                if (snapshot.exists()) {
-                    const salesObj = snapshot.val();
-                    const freshSales = Object.values(salesObj || {});
-                    
-                    // Обновляем глобальный массив
-                    sales = freshSales;
-                    window.sales = freshSales;
-                    localStorage.setItem('sales', JSON.stringify(freshSales));
-                    console.log(`✅ Кэш обновлен из Firebase: ${freshSales.length} продаж`);
-                } else {
-                    sales = [];
-                    window.sales = [];
-                    localStorage.setItem('sales', JSON.stringify([]));
-                }
-            } catch (refreshError) {
-                console.warn('⚠️ Не удалось обновить кэш:', refreshError);
-            }
-        }
-
-        await compactSalesAfterDelete(sale);
-        
-        // ===== 5. ОБНОВЛЯЕМ UI =====
-        // Обновляем результаты поиска
-        const searchInput = document.getElementById('managerGameSearch');
-        if (searchInput && searchInput.value.trim()) {
-            await searchByGame(true);
-        }
-        
-        // Обновляем отчеты если открыты
-        if (window.location.pathname.includes('reports.html')) {
-            setTimeout(() => {
-                if (typeof generateReport === 'function') {
-                    generateReport();
-                }
-            }, 300);
-        }
-        if (window.location.pathname.includes('sales.html') && typeof renderSalesPage === 'function') {
-            renderSalesPage();
-        }
-        
-        // ===== 6. УДАЛЯЕМ СТРОКУ ИЗ ТАБЛИЦЫ =====
+        await removeSaleRecord(saleId);
+        forgetSaleLocally(saleId);
         const row = document.querySelector(`[data-sale-id="${saleId}"]`);
-        if (row) {
-            row.classList.add('sale-row-removing');
-            setTimeout(() => {
-                if (row.parentNode) row.remove();
-            }, 500);
-        }
-        
-        // ===== 7. ПОКАЗЫВАЕМ УВЕДОМЛЕНИЕ =====
-        if (firebaseDeleted) {
-            showNotification(`✅ Продажа "${sale.accountLogin}" удалена из системы!`, 'success');
-        } else if (firebaseError) {
-            showNotification(`⚠️ Продажа удалена локально (ошибка: ${firebaseError.message})`, 'warning');
-        } else {
-            showNotification(`✅ Продажа "${sale.accountLogin}" удалена локально`, 'info');
-        }
-        
-        // ===== 8. ОБНОВЛЯЕМ СТАТИСТИКУ =====
-        updateReportStatsAfterDeletion(sale.price);
-        
-        // ===== 9. ПРИНУДИТЕЛЬНАЯ ПРОВЕРКА ЧЕРЕЗ 5 СЕКУНД =====
-        setTimeout(async () => {
-            console.log('🔄 Проверка синхронизации через 5 секунд...');
-            try {
-                const db = firebase.database();
-                const snapshot = await db.ref('sales').once('value');
-                if (snapshot.exists()) {
-                    const salesObj = snapshot.val();
-                    const freshSales = Object.values(salesObj || {});
-                    if (freshSales.length !== sales.length) {
-                        console.log(`🔄 Обновляем данные: ${sales.length} -> ${freshSales.length}`);
-                        sales = freshSales;
-                        window.sales = freshSales;
-                        localStorage.setItem('sales', JSON.stringify(freshSales));
-                        
-                        if (window.location.pathname.includes('reports.html')) {
-                            generateReport();
-                        }
-                        if (searchInput && searchInput.value.trim()) {
-                            await searchByGame(true);
-                        }
-                    }
-                }
-            } catch (e) {
-                console.warn('⚠️ Проверка синхронизации не удалась:', e);
-            }
-        }, 5000);
-        
+        if (row) row.remove();
+        redrawAfterSaleDelete();
+        if (typeof updateReportStatsAfterDeletion === 'function') updateReportStatsAfterDeletion(sale.price);
+        showNotification(`Продажа "${sale.accountLogin}" удалена`, 'success');
+        await compactSalesAfterDelete(sale);
+        redrawAfterSaleDelete();
     } catch (error) {
         console.error('❌ Критическая ошибка при удалении:', error);
         showNotification('❌ Ошибка при удалении продажи', 'error');
