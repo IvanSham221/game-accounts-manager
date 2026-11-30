@@ -1368,6 +1368,12 @@ h3 {
     margin-top: 8px;
 }
 
+#editForm .edit-meta {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 120px;
+    gap: 8px;
+}
+
 #editForm .flip-grid {
     display: grid;
     grid-template-columns: 1fr 1fr;

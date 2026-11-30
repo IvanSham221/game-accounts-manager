@@ -2948,9 +2948,28 @@ function openAccountEditModal(accountId) {
     const editForm = document.getElementById('editForm');
     const heading = document.querySelector('#editModal h2');
     if (heading) heading.textContent = account.gameName || 'Аккаунт';
+    const canEditGame = window.location.pathname.split('/').pop() === 'accounts.html';
 
     editForm.innerHTML = `
         <input type="hidden" id="editAccountId" value="${account.id}">
+        ${canEditGame ? `
+        <div class="edit-meta">
+            <div>
+                <label for="editGame">Игра</label>
+                <select id="editGame" class="input">
+                    <option value="">Выберите игру</option>
+                    ${games.map(game => `
+                        <option value="${game.id}" ${sameId(game.id, account.gameId) ? 'selected' : ''}>${game.name}</option>
+                    `).join('')}
+                    <option value="0" ${account.gameId === 0 ? 'selected' : ''}>Свободный</option>
+                </select>
+            </div>
+            <div>
+                <label for="editPurchaseAmount">Закуп, ₽</label>
+                <input type="number" id="editPurchaseAmount" value="${account.purchaseAmount || 0}" class="input" step="0.01">
+            </div>
+        </div>
+        ` : ''}
 
         <div class="flip-grid">
             ${editFlipCard('editPsnLogin', 'Логин', account.psnLogin)}
@@ -4657,10 +4676,24 @@ async function saveAccountChanges() {
     
     // Сохраняем оригинальный аккаунт для отслеживания изменений
     const originalAccount = accounts[accountIndex];
+    const gameSelect = document.getElementById('editGame');
+    const gamePatch = {};
+    if (gameSelect) {
+        const game = games.find(g => sameId(g.id, gameSelect.value));
+        const gameId = parseInt(gameSelect.value, 10);
+        if (!game && gameId !== 0) {
+            showNotification('Выберите игру или "Свободный"', 'warning');
+            return;
+        }
+        gamePatch.gameId = game ? game.id : 0;
+        gamePatch.gameName = game ? game.name : 'Свободный';
+        gamePatch.purchaseAmount = parseFloat(document.getElementById('editPurchaseAmount').value) || 0;
+    }
     
     // Обновляем аккаунт
     accounts[accountIndex] = {
         ...originalAccount,
+        ...gamePatch,
         psnLogin: psnLogin,
         psnPassword: document.getElementById('editPsnPassword').value,
         email: document.getElementById('editEmail').value.trim(),
