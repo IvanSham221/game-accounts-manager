@@ -2,7 +2,7 @@ let games = [];
 let accounts = [];
 let sales = [];
 let currentUser = null;
-let showAllAccounts = false;
+let showSoldOnly = false;
 
 function extractProductId(url) {
     if (!url || typeof url !== 'string') return '';
@@ -4288,7 +4288,7 @@ function clearSearchFields() {
     document.getElementById('statsSection').style.display = 'none';
     document.getElementById('searchResults').innerHTML = '';
     hideToggleButton();
-    showAllAccounts = false;
+    showSoldOnly = false;
 }
 
 // ============================================
@@ -4429,7 +4429,9 @@ function displaySearchResults(accountsList, gameName, options = {}) {
     let filteredAccounts = accountsList;
     let hiddenCount = 0;
     
-    if (!showAllAccounts) {
+    if (showSoldOnly) {
+        filteredAccounts = accountsList.filter(account => isAccountFullySold(account));
+    } else {
         filteredAccounts = accountsList.filter(account => !isAccountFullySold(account));
         hiddenCount = accountsList.length - filteredAccounts.length;
     }
@@ -4439,7 +4441,7 @@ function displaySearchResults(accountsList, gameName, options = {}) {
         показано: filteredAccounts.length,
         скрыто: hiddenCount,
         продаж_в_памяти: sales.length,
-        showAllAccounts: showAllAccounts
+        showSoldOnly: showSoldOnly
     });
     
     // Генерируем HTML
@@ -4458,7 +4460,7 @@ function displaySearchResults(accountsList, gameName, options = {}) {
             ">
                 <div style="font-size: 3em; margin-bottom: 10px;">👻</div>
                 <h3 style="color: #64748b; margin-bottom: 10px;">
-                    Все доступные аккаунты проданы
+                    ${showSoldOnly ? 'Проданных аккаунтов нет' : 'Все доступные аккаунты проданы'}
                 </h3>
                 
                 <button onclick="toggleShowAllAccounts()" 
@@ -4475,7 +4477,7 @@ function displaySearchResults(accountsList, gameName, options = {}) {
                         "
                         onmouseover="this.style.opacity='0.9'; this.style.transform='translateY(-2px)'"
                         onmouseout="this.style.opacity='1'; this.style.transform='translateY(0)'">
-                    ${showAllAccounts ? '👁️ Скрыть проданные' : '👁️‍🗨️ Показать проданные аккаунты'}
+                    ${showSoldOnly ? 'Показать свободные' : 'Показать проданные'}
                 </button>
             </div>
         `;
@@ -4867,10 +4869,10 @@ async function saveAccountChanges() {
 
 function toggleShowAllAccounts() {
     // Переключаем флаг
-    showAllAccounts = !showAllAccounts;
+    showSoldOnly = !showSoldOnly;
     
     console.log('🔄 Переключение показа аккаунтов:', {
-        showAllAccounts: showAllAccounts,
+        showSoldOnly: showSoldOnly,
         текущая_страница: window.location.pathname
     });
     
@@ -4911,7 +4913,7 @@ function toggleShowAllAccounts() {
     // ===== ВАЖНО: Кнопка обновится внутри displaySearchResults, так что здесь не нужно =====
     
     showNotification(
-        showAllAccounts ? 'Показаны все аккаунты' : 'Скрыты проданные аккаунты',
+        showSoldOnly ? 'Показаны только проданные' : 'Показаны свободные',
         'info'
     );
 }
@@ -10015,17 +10017,17 @@ function updateToggleButtonUI() {
     const iconSpan = document.getElementById('toggleBtnIcon');
     const textSpan = document.getElementById('toggleBtnText');
 
-    if (showAllAccounts) {
+    if (showSoldOnly) {
         toggleBtn.classList.remove('btn-secondary');
         toggleBtn.classList.add('btn-primary');
         if (iconSpan) iconSpan.textContent = '👁️‍🗨️';
-        if (textSpan) textSpan.textContent = `Скрыть проданные (${hiddenCount})`;
+        if (textSpan) textSpan.textContent = 'Показать свободные';
         toggleBtn.removeAttribute('title');
     } else {
         toggleBtn.classList.remove('btn-primary');
         toggleBtn.classList.add('btn-secondary');
         if (iconSpan) iconSpan.textContent = '👁️';
-        if (textSpan) textSpan.textContent = `Показать все (+${hiddenCount})`;
+        if (textSpan) textSpan.textContent = `Показать проданные (${hiddenCount})`;
         toggleBtn.removeAttribute('title');
     }
 }
@@ -10101,6 +10103,7 @@ function getSimpleMoscowDateTime() {
 // УНИВЕРСАЛЬНЫЙ ПОИСК (ИГРА ИЛИ ЛОГИН)
 // ============================================================
 async function performUnifiedSearch() {
+    showSoldOnly = false;
     const searchInput = document.getElementById('managerGameSearch');
     const searchTerm = searchInput.value.trim();
     
