@@ -4369,6 +4369,47 @@ function debugPositionSales(accountId, positionType, positionIndex) {
 // ============================================================
 // ОТОБРАЖЕНИЕ РЕЗУЛЬТАТОВ ПОИСКА
 // ============================================================
+function saleDayStamp(sale) {
+    const match = String(sale?.datetime || sale?.date || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!match) return null;
+    return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+}
+
+function moscowDayStamp() {
+    const match = String(getSimpleMoscowDateTime().date).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!match) return Date.UTC(1970, 0, 1);
+    return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+}
+
+function accountLastSaleStamp(account) {
+    const types = ['p2_ps4', 'p3_ps4', 'p2_ps5', 'p3_ps5'];
+    let latest = 0;
+    let hasSale = false;
+    types.forEach((posType) => {
+        const count = account.positions?.[posType] || 0;
+        for (let i = 1; i <= count; i++) {
+            if (getPositionHold(account.id, posType, i)) {
+                hasSale = true;
+                const today = moscowDayStamp();
+                if (today > latest) latest = today;
+            }
+            const sale = getPositionSaleInfo(account.id, posType, i);
+            if (!sale || sale.isFreeSale) continue;
+            hasSale = true;
+            const day = saleDayStamp(sale);
+            if (day != null && day > latest) latest = day;
+        }
+    });
+    return { hasSale, latest };
+}
+
+function compareAccountSeats(a, b) {
+    const left = accountLastSaleStamp(a);
+    const right = accountLastSaleStamp(b);
+    if (left.hasSale !== right.hasSale) return left.hasSale ? 1 : -1;
+    return left.latest - right.latest || String(a.id).localeCompare(String(b.id));
+}
+
 function displaySearchResults(accountsList, gameName, options = {}) {
     window.lastPositionSearch = { accounts: accountsList, title: gameName };
     const resultsContainer = document.getElementById('searchResults');
@@ -4435,6 +4476,7 @@ function displaySearchResults(accountsList, gameName, options = {}) {
         filteredAccounts = accountsList.filter(account => !isAccountFullySold(account));
         hiddenCount = accountsList.length - filteredAccounts.length;
     }
+    filteredAccounts.sort(compareAccountSeats);
     
     console.log('📊 Отображение результатов:', {
         всего: accountsList.length,
