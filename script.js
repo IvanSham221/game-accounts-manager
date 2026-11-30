@@ -2975,32 +2975,21 @@ function openAccountEditModal(accountId) {
                    placeholder="Коды PSN (через запятую)" class="input">
         </div>
         
-        <div>
+        <div style="grid-column: 1 / -1;">
             <label for="editPsnAuthenticator" style="display: block; margin-bottom: 8px; font-weight: 600; color: #2d3748;">
                 PSN Аутентификатор:
             </label>
-            <input type="text" id="editPsnAuthenticator" value="${account.psnAuthenticator || ''}" 
-                   class="input" placeholder="Base32 ключ (например: 2G6NIBH554YYQMLIPAHSIS4Z53IXBZXDVWVKF36C5QWDBKARFR6TOLV4P3VHLWGIKMJGEIBOE7YNB4J43K5GZ7HYKM4LN7QCVLLWRSQ)">
-            
-            ${account.psnAuthenticator ? `
-                <div style="margin-top: 10px;">
-                    <button class="btn btn-primary" onclick="openPSNCodeModal(${account.id})" style="width: 100%;">
-                        <span style="margin-right: 8px;">🔐</span>
-                        Сгенерировать PSN Код (30 секундный)
-                    </button>
-                    <div style="font-size: 0.85em; color: #64748b; margin-top: 5px; text-align: center;">
-                        Откроется окно с автоматически обновляющимся кодом
-                    </div>
-                </div>
-            ` : `
-                <div style="font-size: 0.85em; color: #64748b; margin-top: 5px;">
-                    Вставьте 32-значный ключ из PSN. Кнопка появится после сохранения.
-                </div>
-            `}
+            <div class="edit-inline">
+                <input type="text" id="editPsnAuthenticator" value="${account.psnAuthenticator || ''}" 
+                       class="input" placeholder="Ключ аутентификатора">
+                ${account.psnAuthenticator ? `
+                    <button type="button" class="btn btn-primary btn-small" onclick="openPSNCodeModal(${account.id})">Код</button>
+                ` : ''}
+            </div>
         </div>
         
         <div class="positions-section">
-            <h3 style="margin-bottom: 20px; color: #2d3748; font-size: 1.2rem;">🎮 Количество позиций:</h3>
+            <h3 style="margin-bottom: 20px; color: #2d3748; font-size: 1.2rem;">Позиции</h3>
             <div class="positions-grid">
                 <div>
                     <label for="editP2_ps4" style="display: block; margin-bottom: 8px; font-weight: 600; color: #4a5568;">П2 PS4:</label>
@@ -3026,27 +3015,15 @@ function openAccountEditModal(accountId) {
         </div>
         
         <!-- Комментарии к аккаунту -->
-        <div class="comments-section" style="grid-column: 1 / -1; margin-top: 20px;">
-            <h3 style="margin-bottom: 15px; color: #2d3748; font-size: 1.2rem;">💬 Комментарии к аккаунту:</h3>
-            <div id="accountCommentsList" style="
-                max-height: 200px;
-                overflow-y: auto;
-                margin-bottom: 15px;
-                padding: 15px;
-                background: #f8fafc;
-                border-radius: 8px;
-                border: 1px solid #e2e8f0;
-            ">
+        <div class="comments-section" style="grid-column: 1 / -1;">
+            <h3 style="margin-bottom: 15px; color: #2d3748; font-size: 1.2rem;">Комментарии</h3>
+            <div id="accountCommentsList" class="edit-comments">
                 ${renderCommentsListForEditModal(account.comments || [], account.id)}
             </div>
             
-            <div class="new-comment-box">
-                <textarea id="newAccountComment" placeholder="Добавить новый комментарий..." 
-                         rows="3" style="width: 100%; padding: 12px; border: 1px solid #e2e8f0; border-radius: 8px;"></textarea>
-                <button onclick="addCommentFromEditModal(${account.id})" 
-                        class="btn btn-primary btn-small" style="margin-top: 10px;">
-                    💬 Добавить комментарий
-                </button>
+            <div class="edit-inline">
+                <textarea id="newAccountComment" placeholder="Новый комментарий" rows="1" class="input"></textarea>
+                <button onclick="addCommentFromEditModal(${account.id})" class="btn btn-primary btn-small">Добавить</button>
             </div>
         </div>
 

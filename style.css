@@ -1349,6 +1349,100 @@ h3 {
     border: 1px solid rgba(67, 97, 238, 0.1);
 }
 
+#editModal .modal-content {
+    max-width: 680px;
+    padding: 16px 16px 12px;
+    margin: 3vh auto;
+}
+
+#editModal .modal-content h2 {
+    margin-bottom: 4px;
+    font-size: 1.25rem;
+}
+
+#editForm {
+    gap: 8px 10px;
+    margin-top: 8px;
+    grid-template-columns: 1fr 1fr;
+}
+
+#editForm label {
+    margin-bottom: 2px !important;
+    font-size: 12px;
+    line-height: 1.2;
+}
+
+#editForm .input,
+#editForm textarea {
+    padding: 7px 10px;
+    font-size: 14px;
+}
+
+#editForm .positions-section {
+    padding: 8px 10px;
+    margin: 0;
+    border-radius: 12px;
+}
+
+#editForm .positions-section h3,
+#editForm .comments-section h3 {
+    margin: 0 0 6px;
+    font-size: 13px;
+}
+
+#editForm .positions-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+}
+
+#editForm .comments-section {
+    margin-top: 0 !important;
+}
+
+#editForm .edit-inline {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+#editForm .edit-inline .input,
+#editForm .edit-inline textarea {
+    flex: 1;
+    min-width: 0;
+}
+
+#editForm .edit-comments {
+    max-height: 96px;
+    overflow-y: auto;
+    margin-bottom: 8px;
+    padding: 8px 10px;
+    background: #f8fafc;
+    border-radius: 8px;
+    border: 1px solid #e2e8f0;
+}
+
+#editForm .deact-panel {
+    margin-top: 0;
+    padding: 8px 10px;
+    gap: 8px;
+    border-radius: 12px;
+}
+
+#editForm .deact-status {
+    font-size: 0.95rem;
+}
+
+#editForm .modal-buttons {
+    margin-top: 4px;
+    padding-top: 8px;
+    gap: 8px;
+}
+
+#editForm .modal-buttons .btn {
+    min-width: 0;
+    padding: 8px 12px;
+}
+
 .modal-buttons {
     display: flex;
     gap: 15px;
@@ -1982,6 +2076,14 @@ body.dark-theme .section .stat-label {
     #editForm, #editFreeForm {
         grid-template-columns: 1fr;
         gap: 15px;
+    }
+
+    #editForm {
+        gap: 8px;
+    }
+
+    #editForm .positions-grid {
+        grid-template-columns: 1fr 1fr;
     }
     
     .datetime-group {
