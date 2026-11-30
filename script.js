@@ -2914,8 +2914,8 @@ function openAccountEditModal(accountId) {
     editForm.innerHTML = `
         <input type="hidden" id="editAccountId" value="${account.id}">
         
-        <div style="grid-column: 1 / -1;">
-            <label for="editGame" style="display: block; margin-bottom: 8px; font-weight: 600; color: #2d3748;">Игра:</label>
+        <div class="span-2">
+            <label for="editGame">Игра</label>
             <select id="editGame" class="input" required>
                 <option value="">Выберите игру</option>
                 ${games.map(game => `
@@ -2928,60 +2928,58 @@ function openAccountEditModal(accountId) {
         </div>
         
         <div>
-            <label for="editPurchaseAmount" style="display: block; margin-bottom: 8px; font-weight: 600; color: #2d3748;">Сумма закупа (₽):</label>
+            <label for="editPurchaseAmount">Закуп, ₽</label>
             <input type="number" id="editPurchaseAmount" value="${account.purchaseAmount}" 
-                   placeholder="Сумма закупа" class="input" step="0.01">
+                   placeholder="0" class="input" step="0.01">
         </div>
         
         <div>
-            <label for="editPsnLogin" style="display: block; margin-bottom: 8px; font-weight: 600; color: #2d3748;">Логин PSN:</label>
+            <label for="editPsnLogin">Логин PSN</label>
             <input type="text" id="editPsnLogin" value="${account.psnLogin}" 
                    placeholder="Логин PSN" class="input" required>
         </div>
         
         <div>
-            <label for="editPsnPassword" style="display: block; margin-bottom: 8px; font-weight: 600; color: #2d3748;">Пароль PSN:</label>
+            <label for="editPsnPassword">Пароль PSN</label>
             <input type="text" id="editPsnPassword" value="${account.psnPassword || ''}" 
                    placeholder="Пароль PSN" class="input">
         </div>
         
         <div>
-            <label for="editEmail" style="display: block; margin-bottom: 8px; font-weight: 600; color: #2d3748;">Почта:</label>
-            <input type="email" id="editEmail" value="${account.email || ''}" 
-                   placeholder="Почта" class="input">
-        </div>
-        
-        <div>
-            <label for="editEmailPassword" style="display: block; margin-bottom: 8px; font-weight: 600; color: #2d3748;">Пароль от почты:</label>
-            <input type="text" id="editEmailPassword" value="${account.emailPassword || ''}" 
-                   placeholder="Пароль от почты" class="input">
-        </div>
-        
-        <div>
-            <label for="editBackupEmail" style="display: block; margin-bottom: 8px; font-weight: 600; color: #2d3748;">Резервная почта:</label>
-            <input type="email" id="editBackupEmail" value="${account.backupEmail || ''}" 
-                   placeholder="Резервная почта" class="input">
-        </div>
-        
-        <div>
-            <label for="editBirthDate" style="display: block; margin-bottom: 8px; font-weight: 600; color: #2d3748;">Дата рождения:</label>
+            <label for="editBirthDate">Дата рождения</label>
             <input type="text" id="editBirthDate" value="${account.birthDate || ''}" 
                    placeholder="Дата рождения" class="input">
         </div>
         
         <div>
-            <label for="editPsnCodes" style="display: block; margin-bottom: 8px; font-weight: 600; color: #2d3748;">Коды PSN:</label>
-            <input type="text" id="editPsnCodes" value="${account.psnCodes || ''}" 
-                   placeholder="Коды PSN (через запятую)" class="input">
+            <label for="editEmail">Почта</label>
+            <input type="email" id="editEmail" value="${account.email || ''}" 
+                   placeholder="Почта" class="input">
         </div>
         
-        <div style="grid-column: 1 / -1;">
-            <label for="editPsnAuthenticator" style="display: block; margin-bottom: 8px; font-weight: 600; color: #2d3748;">
-                PSN Аутентификатор:
-            </label>
+        <div>
+            <label for="editEmailPassword">Пароль почты</label>
+            <input type="text" id="editEmailPassword" value="${account.emailPassword || ''}" 
+                   placeholder="Пароль от почты" class="input">
+        </div>
+        
+        <div>
+            <label for="editBackupEmail">Резервная почта</label>
+            <input type="email" id="editBackupEmail" value="${account.backupEmail || ''}" 
+                   placeholder="Резервная почта" class="input">
+        </div>
+        
+        <div class="span-all">
+            <label for="editPsnCodes">Коды PSN</label>
+            <input type="text" id="editPsnCodes" value="${account.psnCodes || ''}" 
+                   placeholder="Через запятую" class="input">
+        </div>
+        
+        <div class="span-all">
+            <label for="editPsnAuthenticator">Аутентификатор</label>
             <div class="edit-inline">
                 <input type="text" id="editPsnAuthenticator" value="${account.psnAuthenticator || ''}" 
-                       class="input" placeholder="Ключ аутентификатора">
+                       class="input" placeholder="Ключ">
                 ${account.psnAuthenticator ? `
                     <button type="button" class="btn btn-primary btn-small" onclick="openPSNCodeModal(${account.id})">Код</button>
                 ` : ''}
@@ -2989,41 +2987,38 @@ function openAccountEditModal(accountId) {
         </div>
         
         <div class="positions-section">
-            <h3 style="margin-bottom: 20px; color: #2d3748; font-size: 1.2rem;">Позиции</h3>
             <div class="positions-grid">
-                <div>
-                    <label for="editP2_ps4" style="display: block; margin-bottom: 8px; font-weight: 600; color: #4a5568;">П2 PS4:</label>
+                <div class="pos-field">
+                    <label for="editP2_ps4">П2 PS4</label>
                     <input type="number" id="editP2_ps4" value="${account.positions.p2_ps4}" 
-                           class="input" min="0" style="width: 100%;">
+                           class="input" min="0">
                 </div>
-                <div>
-                    <label for="editP3_ps4" style="display: block; margin-bottom: 8px; font-weight: 600; color: #4a5568;">П3 PS4:</label>
+                <div class="pos-field">
+                    <label for="editP3_ps4">П3 PS4</label>
                     <input type="number" id="editP3_ps4" value="${account.positions.p3_ps4}" 
-                           class="input" min="0" style="width: 100%;">
+                           class="input" min="0">
                 </div>
-                <div>
-                    <label for="editP2_ps5" style="display: block; margin-bottom: 8px; font-weight: 600; color: #4a5568;">П2 PS5:</label>
+                <div class="pos-field">
+                    <label for="editP2_ps5">П2 PS5</label>
                     <input type="number" id="editP2_ps5" value="${account.positions.p2_ps5}" 
-                           class="input" min="0" style="width: 100%;">
+                           class="input" min="0">
                 </div>
-                <div>
-                    <label for="editP3_ps5" style="display: block; margin-bottom: 8px; font-weight: 600; color: #4a5568;">П3 PS5:</label>
+                <div class="pos-field">
+                    <label for="editP3_ps5">П3 PS5</label>
                     <input type="number" id="editP3_ps5" value="${account.positions.p3_ps5}" 
-                           class="input" min="0" style="width: 100%;">
+                           class="input" min="0">
                 </div>
             </div>
         </div>
         
-        <!-- Комментарии к аккаунту -->
-        <div class="comments-section" style="grid-column: 1 / -1;">
-            <h3 style="margin-bottom: 15px; color: #2d3748; font-size: 1.2rem;">Комментарии</h3>
+        <div class="comments-section">
             <div id="accountCommentsList" class="edit-comments">
                 ${renderCommentsListForEditModal(account.comments || [], account.id)}
             </div>
-            
             <div class="edit-inline">
+                <span class="edit-caption">Комментарии</span>
                 <textarea id="newAccountComment" placeholder="Новый комментарий" rows="1" class="input"></textarea>
-                <button onclick="addCommentFromEditModal(${account.id})" class="btn btn-primary btn-small">Добавить</button>
+                <button type="button" onclick="addCommentFromEditModal(${account.id})" class="btn btn-primary btn-small">Добавить</button>
             </div>
         </div>
 
@@ -3056,17 +3051,9 @@ function openAccountEditModal(accountId) {
         </div>
         
         <div class="modal-buttons">
-            <button class="btn btn-secondary" onclick="closeAnyModal('editModal')" style="padding: 12px 24px;">
-                Отмена
-            </button>
-            <button class="btn btn-success" onclick="saveAccountChanges()" style="padding: 12px 24px;">
-                <span style="margin-right: 8px;">💾</span>
-                Сохранить изменения
-            </button>
-            <button class="btn btn-danger" onclick="deleteAccountFromModal(${account.id})" style="padding: 12px 24px;">
-                <span style="margin-right: 8px;">🗑️</span>
-                Удалить аккаунт
-            </button>
+            <button type="button" class="btn btn-secondary" onclick="closeAnyModal('editModal')">Отмена</button>
+            <button type="button" class="btn btn-success" onclick="saveAccountChanges()">Сохранить</button>
+            <button type="button" class="btn btn-danger" onclick="deleteAccountFromModal(${account.id})">Удалить аккаунт</button>
         </div>
     `;
     
@@ -3080,34 +3067,16 @@ function openAccountEditModal(accountId) {
 }
 
 function renderCommentsListForEditModal(comments, accountId) {
-    if (!comments || comments.length === 0) {
-        return '<div style="text-align: center; color: #94a3b8;">Нет комментариев</div>';
-    }
+    if (!comments || comments.length === 0) return '';
     
     return comments.map(comment => `
-        <div style="margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid #e2e8f0; font-size: 0.9em;">
-            <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
-                <div style="font-weight: 600; color: #2d3748;">${comment.author}</div>
-                <div style="color: #64748b; font-size: 0.85em;">
-                    ${comment.date} ${comment.time}
-                </div>
+        <div class="edit-comment">
+            <div class="edit-comment-meta">
+                <span class="edit-comment-author">${comment.author}</span>
+                <span class="edit-comment-time">${comment.date} ${comment.time}</span>
+                <button type="button" class="edit-comment-del" onclick="deleteCommentFromEditModal(${comment.id}, ${accountId})">Удалить</button>
             </div>
-            <div style="color: #374151;">${sanitizeHTML(comment.text)}</div>
-            <!-- ===== КНОПКА УДАЛЕНИЯ ДЛЯ ВСЕХ ===== -->
-            <div style="margin-top: 5px; text-align: right;">
-                <button onclick="deleteCommentFromEditModal(${comment.id}, ${accountId})" 
-                        style="
-                            background: #fef2f2;
-                            color: #dc2626;
-                            border: 1px solid #fecaca;
-                            padding: 2px 8px;
-                            border-radius: 4px;
-                            font-size: 11px;
-                            cursor: pointer;
-                        ">
-                    Удалить
-                </button>
-            </div>
+            <div class="edit-comment-text">${sanitizeHTML(comment.text)}</div>
         </div>
     `).join('');
 }

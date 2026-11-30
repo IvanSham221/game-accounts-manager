@@ -1350,44 +1350,51 @@ h3 {
 }
 
 #editModal .modal-content {
-    max-width: 680px;
-    padding: 16px 16px 12px;
-    margin: 3vh auto;
+    max-width: 860px;
+    max-height: 92vh;
+    padding: 14px 16px 12px;
+    margin: 2vh auto;
 }
 
 #editModal .modal-content h2 {
-    margin-bottom: 4px;
-    font-size: 1.25rem;
+    margin-bottom: 2px;
+    font-size: 1.15rem;
 }
 
 #editForm {
     gap: 8px 10px;
-    margin-top: 8px;
-    grid-template-columns: 1fr 1fr;
+    margin-top: 6px;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr);
 }
 
+#editForm .span-2 { grid-column: span 2; }
+#editForm .span-all { grid-column: 1 / -1; }
+#editForm .positions-section,
+#editForm .comments-section,
+#editForm .deact-panel,
+#editForm .modal-buttons { grid-column: 1 / -1; }
+
 #editForm label {
-    margin-bottom: 2px !important;
-    font-size: 12px;
+    display: block;
+    margin-bottom: 2px;
+    font-size: 11px;
+    font-weight: 700;
     line-height: 1.2;
+    color: #64748b;
 }
 
 #editForm .input,
 #editForm textarea {
-    padding: 7px 10px;
-    font-size: 14px;
+    padding: 6px 8px;
+    font-size: 13px;
 }
 
 #editForm .positions-section {
-    padding: 8px 10px;
+    padding: 0;
     margin: 0;
-    border-radius: 12px;
-}
-
-#editForm .positions-section h3,
-#editForm .comments-section h3 {
-    margin: 0 0 6px;
-    font-size: 13px;
+    background: none;
+    border: 0;
+    border-radius: 0;
 }
 
 #editForm .positions-grid {
@@ -1395,8 +1402,34 @@ h3 {
     gap: 8px;
 }
 
+#editForm .pos-field {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+#editForm .pos-field label {
+    margin: 0;
+    white-space: nowrap;
+    color: #334155;
+}
+
+#editForm .pos-field .input {
+    width: 72px;
+    padding: 6px 4px;
+    text-align: center;
+}
+
 #editForm .comments-section {
     margin-top: 0 !important;
+}
+
+#editForm .edit-caption {
+    flex: 0 0 auto;
+    font-size: 11px;
+    font-weight: 700;
+    color: #64748b;
 }
 
 #editForm .edit-inline {
@@ -1411,36 +1444,90 @@ h3 {
     min-width: 0;
 }
 
+#editForm .edit-comments:not(:has(.edit-comment)) {
+    display: none;
+}
+
 #editForm .edit-comments {
-    max-height: 96px;
+    max-height: 84px;
     overflow-y: auto;
-    margin-bottom: 8px;
-    padding: 8px 10px;
+    margin-bottom: 6px;
+    padding: 4px 8px;
     background: #f8fafc;
     border-radius: 8px;
     border: 1px solid #e2e8f0;
 }
 
+#editForm .edit-comment {
+    padding: 4px 0;
+    border-bottom: 1px solid #e2e8f0;
+    font-size: 13px;
+}
+
+#editForm .edit-comment:last-child { border-bottom: 0; }
+
+#editForm .edit-comment-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+#editForm .edit-comment-author {
+    font-weight: 700;
+    color: #1e293b;
+}
+
+#editForm .edit-comment-time {
+    color: #64748b;
+    font-size: 12px;
+}
+
+#editForm .edit-comment-del {
+    margin-left: auto;
+    background: #fef2f2;
+    color: #dc2626;
+    border: 1px solid #fecaca;
+    padding: 1px 8px;
+    border-radius: 4px;
+    font-size: 11px;
+    cursor: pointer;
+}
+
+#editForm .edit-comment-text {
+    color: #374151;
+    line-height: 1.3;
+}
+
 #editForm .deact-panel {
     margin-top: 0;
     padding: 8px 10px;
-    gap: 8px;
+    gap: 6px;
     border-radius: 12px;
+}
+
+#editForm .deact-panel-top > div:first-child {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
 }
 
 #editForm .deact-status {
     font-size: 0.95rem;
 }
 
+#editForm .deact-btn {
+    padding: 6px 12px;
+}
+
 #editForm .modal-buttons {
-    margin-top: 4px;
+    margin-top: 0;
     padding-top: 8px;
     gap: 8px;
 }
 
 #editForm .modal-buttons .btn {
     min-width: 0;
-    padding: 8px 12px;
+    padding: 8px 14px;
 }
 
 .modal-buttons {
