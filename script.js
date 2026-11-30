@@ -4304,14 +4304,57 @@ function getPositionHold(accountId, positionType, positionIndex) {
     return null;
 }
 
+function positionSales(accountId, positionType, positionIndex) {
+    return sales.filter((sale) => sameId(sale.accountId, accountId)
+        && sale.positionType === positionType
+        && Number(sale.positionIndex) === Number(positionIndex)
+        && !sale.isTransplanted
+        && !sale.isFreeSale)
+        .sort((a, b) => String(a.datetime || a.date || '').localeCompare(String(b.datetime || b.date || '')));
+}
+
 function getPositionSaleInfo(accountId, positionType, positionIndex) {
-    // Ищем продажу с правильными параметрами, которая НЕ пересажена
-    return sales.find(sale => {
-        return sameId(sale.accountId, accountId) &&
-               sale.positionType === positionType &&
-               Number(sale.positionIndex) === Number(positionIndex) &&
-               !sale.isTransplanted;
-    });
+    const list = positionSales(accountId, positionType, positionIndex);
+    return list.length ? list[list.length - 1] : null;
+}
+
+function shortSaleDate(sale) {
+    const match = String(sale?.datetime || sale?.date || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!match) return '';
+    return `${match[3]}/${match[2]}/${match[1].slice(-2)}`;
+}
+
+function showSlotSaleList(accountId, positionType, positionIndex) {
+    const list = positionSales(accountId, positionType, positionIndex);
+    if (list.length <= 1) {
+        if (list[0]) showSaleDetails(list[0]);
+        return;
+    }
+    window.__slotSales = list;
+    const rows = list.map((sale, index) => {
+        const when = shortSaleDate(sale) || 'без даты';
+        const who = String(sale.soldByName || sale.soldBy || '').replace(/[&<>"']/g, (ch) => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[ch]));
+        const price = Number(sale.price) || 0;
+        return `<button type="button" class="btn btn-secondary" style="width:100%; text-align:left; margin-bottom:8px;" onclick="openListedSale(${index})">${when} · ${price} ₽${who ? ` · ${who}` : ''}</button>`;
+    }).join('');
+    document.getElementById('saleModalContent').innerHTML = `
+        <div class="sale-sheet">
+            <div class="sale-sheet-title">На слоте ${list.length} продажи</div>
+            <p class="pay-sheet-meta">На карточке видна последняя. Открой нужную, лишнюю можно удалить.</p>
+            ${rows}
+            <div class="pay-sheet-actions">
+                <button type="button" class="pay-sheet-btn-quiet" onclick="closeSaleModal()">Закрыть</button>
+            </div>
+        </div>
+    `;
+    openModal('saleModal');
+}
+
+function openListedSale(index) {
+    const sale = window.__slotSales && window.__slotSales[index];
+    if (sale) showSaleDetails(sale);
 }
 
 function debugPositionSales(accountId, positionType, positionIndex) {
@@ -4365,11 +4408,13 @@ function accountSeatFacts(account) {
     types.forEach((posType) => {
         const count = account.positions?.[posType] || 0;
         for (let i = 1; i <= count; i++) {
-            const sale = getPositionSaleInfo(account.id, posType, i);
-            if (sale && !sale.isFreeSale) {
-                salesCount += 1;
-                const day = saleDayStamp(sale);
-                if (day != null && day > latest) latest = day;
+            const slotSales = positionSales(account.id, posType, i);
+            if (slotSales.length) {
+                salesCount += slotSales.length;
+                slotSales.forEach((sale) => {
+                    const day = saleDayStamp(sale);
+                    if (day != null && day > latest) latest = day;
+                });
                 continue;
             }
             if (getPositionHold(account.id, posType, i)) {
@@ -5152,9 +5197,11 @@ function handlePositionClick(accountId, positionType, positionName, positionInde
         else showNotification('Позиция ждёт оплату Platega. Пока её нельзя продать.', 'warning');
         return;
     }
-    const existingSale = getPositionSaleInfo(accountId, positionType, positionIndex);
-    if (existingSale) {
-        showSaleDetails(existingSale);
+    const slotSales = positionSales(accountId, positionType, positionIndex);
+    if (slotSales.length > 1) {
+        showSlotSaleList(accountId, positionType, positionIndex);
+    } else if (slotSales.length === 1) {
+        showSaleDetails(slotSales[0]);
     } else {
         openSaleModal(accountId, positionType, positionName, positionIndex);
     }
@@ -12433,7 +12480,9 @@ function generateSimplePositionButtons(account, positionType, positionName, posi
     const buttons = [];
 
     for (let i = 1; i <= positionCount; i++) {
-        const saleInfo = getPositionSaleInfo(account.id, positionType, i);
+        const slotSales = positionSales(account.id, positionType, i);
+        const saleInfo = slotSales.length ? slotSales[slotSales.length - 1] : null;
+        const extraSales = Math.max(0, slotSales.length - 1);
         const holdInfo = getPositionHold(account.id, positionType, i);
         const isSold = !!saleInfo;
         const isHeld = !!holdInfo && !isSold;
@@ -12444,15 +12493,7 @@ function generateSimplePositionButtons(account, positionType, positionName, posi
         let tipParts = [];
 
         if (saleInfo) {
-            if (saleInfo.datetime) {
-                try {
-                    const dateObj = new Date(saleInfo.datetime);
-                    const day = String(dateObj.getDate()).padStart(2, '0');
-                    const month = String(dateObj.getMonth() + 1).padStart(2, '0');
-                    const year = String(dateObj.getFullYear()).slice(-2);
-                    saleDate = `${day}/${month}/${year}`;
-                } catch (e) {}
-            }
+            saleDate = shortSaleDate(saleInfo);
 
             if (saleInfo.marketplace) {
                 const name = marketplaceNames[saleInfo.marketplace]
@@ -12462,6 +12503,7 @@ function generateSimplePositionButtons(account, positionType, positionName, posi
             }
 
             tipParts.push(`Продано: ${saleDate || 'без даты'}`);
+            if (extraSales) tipParts.push(`Ещё продаж на слоте: ${extraSales}`);
             if (saleInfo.marketplace) tipParts.push(`Площадка: ${saleInfo.marketplace}`);
             if (saleInfo.soldByName) tipParts.push(`Менеджер: ${saleInfo.soldByName}`);
         }
@@ -12477,7 +12519,7 @@ function generateSimplePositionButtons(account, positionType, positionName, posi
                             ${marketplaceBadge}
                         </button>
                     </div>
-                    ${saleDate ? `<div class="position-date">${saleDate}</div>` : ''}
+                    ${saleDate || extraSales ? `<div class="position-date">${saleDate}${extraSales ? ` · ещё ${extraSales}` : ''}</div>` : ''}
                 </div>
             `);
         } else if (isHeld) {
