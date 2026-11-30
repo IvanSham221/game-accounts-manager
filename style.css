@@ -1350,29 +1350,129 @@ h3 {
 }
 
 #editModal .modal-content {
-    max-width: 860px;
+    max-width: 520px;
     max-height: 92vh;
-    padding: 14px 16px 12px;
-    margin: 2vh auto;
+    padding: 16px 16px 12px;
+    margin: 4vh auto;
 }
 
 #editModal .modal-content h2 {
     margin-bottom: 2px;
-    font-size: 1.15rem;
+    font-size: 1.2rem;
 }
 
 #editForm {
-    gap: 8px 10px;
-    margin-top: 6px;
-    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 8px;
 }
 
-#editForm .span-2 { grid-column: span 2; }
-#editForm .span-all { grid-column: 1 / -1; }
-#editForm .positions-section,
-#editForm .comments-section,
-#editForm .deact-panel,
-#editForm .modal-buttons { grid-column: 1 / -1; }
+#editForm .flip-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+
+#editForm .flip {
+    height: 78px;
+    cursor: pointer;
+}
+
+#editForm .flip.wide { grid-column: 1 / -1; }
+
+#editForm .flip-inner {
+    position: relative;
+    height: 100%;
+}
+
+#editForm .flip-face {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 10px 14px;
+    border-radius: 16px;
+    border: 1px solid var(--panel-border);
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    transition: transform 0.28s ease, opacity 0.16s linear, border-color 0.15s ease, background 0.15s ease;
+}
+
+#editForm .flip-front {
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--dark);
+    user-select: none;
+    transition-delay: 0.14s;
+}
+
+#editForm .flip.is-empty .flip-front { color: #94a3b8; }
+
+#editForm .flip:not(.is-open):hover .flip-front {
+    border-color: #93c5fd;
+    background: #f8fbff;
+}
+
+#editForm .flip.is-open .flip-front {
+    transform: rotateY(90deg);
+    opacity: 0;
+    pointer-events: none;
+    transition-delay: 0s;
+}
+
+#editForm .flip-back {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: 4px;
+    background: #f8fafc;
+    cursor: text;
+    transform: rotateY(-90deg);
+    opacity: 0;
+    pointer-events: none;
+}
+
+#editForm .flip.is-open .flip-back {
+    transform: rotateY(0deg);
+    opacity: 1;
+    pointer-events: auto;
+    transition-delay: 0.14s;
+}
+
+#editForm .flip-label {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #64748b;
+}
+
+#editForm .flip-back-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+#editForm .flip-back .btn {
+    flex: none;
+    padding: 6px 10px;
+}
+
+#editForm .flip-input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    padding: 0;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--dark);
+}
 
 #editForm label {
     display: block;
@@ -2171,6 +2271,10 @@ body.dark-theme .section .stat-label {
 
     #editForm .positions-grid {
         grid-template-columns: 1fr 1fr;
+    }
+
+    #editForm .flip-grid {
+        grid-template-columns: 1fr;
     }
     
     .datetime-group {
@@ -4205,6 +4309,8 @@ body.dark-theme .account-comment-chip {
     .position-add-btn:active {
         transform: none;
     }
+
+    #editForm .flip-face { transition: none; }
 }
 
 /* Убираем все гриды и флексы, которые могут создавать колонки */

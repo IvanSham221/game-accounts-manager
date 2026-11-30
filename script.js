@@ -2903,6 +2903,45 @@ function editAccount(accountId) {
 // УНИВЕРСАЛЬНОЕ РЕДАКТИРОВАНИЕ АККАУНТОВ
 // ============================================
 
+function attrText(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/"/g, '&quot;')
+        .replace(/</g, '&lt;');
+}
+
+function editFlipCard(id, title, value, options) {
+    const opts = options || {};
+    const text = value || '';
+    const empty = !String(text).trim();
+    return `
+        <div class="flip${empty ? ' is-empty' : ''}${opts.wide ? ' wide' : ''}" onclick="flipEditCard(event, this)">
+            <div class="flip-inner">
+                <div class="flip-face flip-front">${title}</div>
+                <div class="flip-face flip-back">
+                    <span class="flip-label">${title}</span>
+                    <div class="flip-back-row">
+                        <input type="text" id="${id}" value="${attrText(text)}" class="flip-input">
+                        ${opts.extra || ''}
+                    </div>
+                </div>
+            </div>
+        </div>`;
+}
+
+function flipEditCard(event, card) {
+    if (event.target.closest('input, button')) return;
+    const open = card.classList.contains('is-open');
+    document.querySelectorAll('#editForm .flip.is-open').forEach((item) => {
+        if (item !== card) item.classList.remove('is-open');
+    });
+    card.classList.toggle('is-open', !open);
+    if (!open) {
+        const field = card.querySelector('input');
+        if (field) setTimeout(() => { field.focus(); field.select(); }, 280);
+    }
+}
+
 function openAccountEditModal(accountId) {
     const account = accounts.find(acc => acc.id === accountId);
     if (!account) {
@@ -2911,79 +2950,26 @@ function openAccountEditModal(accountId) {
     }
     
     const editForm = document.getElementById('editForm');
+    const heading = document.querySelector('#editModal h2');
+    if (heading) heading.textContent = account.gameName || 'Аккаунт';
+
     editForm.innerHTML = `
         <input type="hidden" id="editAccountId" value="${account.id}">
-        
-        <div class="span-2">
-            <label for="editGame">Игра</label>
-            <select id="editGame" class="input" required>
-                <option value="">Выберите игру</option>
-                ${games.map(game => `
-                    <option value="${game.id}" ${game.id === account.gameId ? 'selected' : ''}>
-                        ${game.name}
-                    </option>
-                `).join('')}
-                <option value="0" ${account.gameId === 0 ? 'selected' : ''}>Свободный</option>
-            </select>
-        </div>
-        
-        <div>
-            <label for="editPurchaseAmount">Закуп, ₽</label>
-            <input type="number" id="editPurchaseAmount" value="${account.purchaseAmount}" 
-                   placeholder="0" class="input" step="0.01">
-        </div>
-        
-        <div>
-            <label for="editPsnLogin">Логин PSN</label>
-            <input type="text" id="editPsnLogin" value="${account.psnLogin}" 
-                   placeholder="Логин PSN" class="input" required>
-        </div>
-        
-        <div>
-            <label for="editPsnPassword">Пароль PSN</label>
-            <input type="text" id="editPsnPassword" value="${account.psnPassword || ''}" 
-                   placeholder="Пароль PSN" class="input">
-        </div>
-        
-        <div>
-            <label for="editBirthDate">Дата рождения</label>
-            <input type="text" id="editBirthDate" value="${account.birthDate || ''}" 
-                   placeholder="Дата рождения" class="input">
-        </div>
-        
-        <div>
-            <label for="editEmail">Почта</label>
-            <input type="email" id="editEmail" value="${account.email || ''}" 
-                   placeholder="Почта" class="input">
-        </div>
-        
-        <div>
-            <label for="editEmailPassword">Пароль почты</label>
-            <input type="text" id="editEmailPassword" value="${account.emailPassword || ''}" 
-                   placeholder="Пароль от почты" class="input">
-        </div>
-        
-        <div>
-            <label for="editBackupEmail">Резервная почта</label>
-            <input type="email" id="editBackupEmail" value="${account.backupEmail || ''}" 
-                   placeholder="Резервная почта" class="input">
-        </div>
-        
-        <div class="span-all">
-            <label for="editPsnCodes">Коды PSN</label>
-            <input type="text" id="editPsnCodes" value="${account.psnCodes || ''}" 
-                   placeholder="Через запятую" class="input">
-        </div>
-        
-        <div class="span-all">
-            <label for="editPsnAuthenticator">Аутентификатор</label>
-            <div class="edit-inline">
-                <input type="text" id="editPsnAuthenticator" value="${account.psnAuthenticator || ''}" 
-                       class="input" placeholder="Ключ">
-                ${account.psnAuthenticator ? `
-                    <button type="button" class="btn btn-primary btn-small" onclick="openPSNCodeModal(${account.id})">Код</button>
-                ` : ''}
-            </div>
+
+        <div class="flip-grid">
+            ${editFlipCard('editPsnLogin', 'Логин', account.psnLogin)}
+            ${editFlipCard('editPsnPassword', 'Пароль', account.psnPassword)}
+            ${editFlipCard('editEmail', 'Почта', account.email)}
+            ${editFlipCard('editEmailPassword', 'Пароль почты', account.emailPassword)}
+            ${editFlipCard('editBackupEmail', 'Резервная почта', account.backupEmail)}
+            ${editFlipCard('editBirthDate', 'Дата рождения', account.birthDate)}
+            ${editFlipCard('editPsnCodes', 'Коды', account.psnCodes, { wide: true })}
+            ${editFlipCard('editPsnAuthenticator', 'Аутентификатор', account.psnAuthenticator, {
+                wide: true,
+                extra: account.psnAuthenticator
+                    ? `<button type="button" class="btn btn-primary btn-small" onclick="openPSNCodeModal(${account.id})">Код</button>`
+                    : ''
+            })}
         </div>
         
         <div class="positions-section">
@@ -3058,12 +3044,6 @@ function openAccountEditModal(accountId) {
     `;
     
     openModal('editModal');
-    
-    // Автофокус на первом поле
-    setTimeout(() => {
-        const firstInput = editForm.querySelector('input, select');
-        if (firstInput) firstInput.focus();
-    }, 100);
 }
 
 function renderCommentsListForEditModal(comments, accountId) {
@@ -4664,15 +4644,6 @@ async function saveAccountChanges() {
     if (accountIndex === -1) return;
     
     const accountId = accounts[accountIndex].id;
-    const gameSelect = document.getElementById('editGame');
-    const gameId = Number.isNaN(parseInt(gameSelect.value, 10)) ? gameSelect.value : parseInt(gameSelect.value, 10);
-    const game = games.find(g => sameId(g.id, gameSelect.value));
-    
-    if (!game && gameId !== 0) {
-        showNotification('Выберите игру или "Свободный"', 'warning');
-        return;
-    }
-    
     const psnLogin = document.getElementById('editPsnLogin').value.trim();
     if (!psnLogin) {
         showNotification('Введите логин PSN', 'warning');
@@ -4696,9 +4667,6 @@ async function saveAccountChanges() {
     // Обновляем аккаунт
     accounts[accountIndex] = {
         ...originalAccount,
-        gameId: gameId,
-        gameName: game ? game.name : 'Свободный',
-        purchaseAmount: parseFloat(document.getElementById('editPurchaseAmount').value) || 0,
         psnLogin: psnLogin,
         psnPassword: document.getElementById('editPsnPassword').value,
         email: document.getElementById('editEmail').value.trim(),
