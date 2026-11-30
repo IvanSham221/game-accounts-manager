@@ -4381,33 +4381,39 @@ function moscowDayStamp() {
     return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
 }
 
-function accountLastSaleStamp(account) {
+function accountSeatFacts(account) {
     const types = ['p2_ps4', 'p3_ps4', 'p2_ps5', 'p3_ps5'];
+    let salesCount = 0;
+    let freeCount = 0;
     let latest = 0;
-    let hasSale = false;
     types.forEach((posType) => {
         const count = account.positions?.[posType] || 0;
         for (let i = 1; i <= count; i++) {
+            const sale = getPositionSaleInfo(account.id, posType, i);
+            if (sale && !sale.isFreeSale) {
+                salesCount += 1;
+                const day = saleDayStamp(sale);
+                if (day != null && day > latest) latest = day;
+                continue;
+            }
             if (getPositionHold(account.id, posType, i)) {
-                hasSale = true;
                 const today = moscowDayStamp();
                 if (today > latest) latest = today;
+                continue;
             }
-            const sale = getPositionSaleInfo(account.id, posType, i);
-            if (!sale || sale.isFreeSale) continue;
-            hasSale = true;
-            const day = saleDayStamp(sale);
-            if (day != null && day > latest) latest = day;
+            freeCount += 1;
         }
     });
-    return { hasSale, latest };
+    return { salesCount, freeCount, latest };
 }
 
 function compareAccountSeats(a, b) {
-    const left = accountLastSaleStamp(a);
-    const right = accountLastSaleStamp(b);
-    if (left.hasSale !== right.hasSale) return left.hasSale ? 1 : -1;
-    return left.latest - right.latest || String(a.id).localeCompare(String(b.id));
+    const left = accountSeatFacts(a);
+    const right = accountSeatFacts(b);
+    return left.salesCount - right.salesCount
+        || right.freeCount - left.freeCount
+        || left.latest - right.latest
+        || String(a.id).localeCompare(String(b.id));
 }
 
 function displaySearchResults(accountsList, gameName, options = {}) {
