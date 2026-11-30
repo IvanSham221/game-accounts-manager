@@ -3619,117 +3619,7 @@ function pickManagerGame(index) {
 }
 
 // ============================================================
-// ПОИСК ПО ИГРЕ (ВСЕГДА ЗАГРУЖАЕМ СВЕЖИЕ ПРОДАЖИ)
-// ============================================================
-// ============================================================
-// ПОИСК ПО ИГРЕ (С УМНЫМ ПОИСКОМ ТОЧНОГО СОВПАДЕНИЯ)
-// ============================================================
-async function searchByGame(silent = false) {
-    const searchInput = document.getElementById('managerGameSearch');
-    const searchTerm = searchInput.value.trim();
-    
-    if (!searchTerm) {
-        if (!silent) showNotification('Введите название игры для поиска', 'warning');
-        return;
-    }
-    
-    const searchLower = searchTerm.toLowerCase().trim();
-    const gameMatches = matchingManagerGames(searchLower);
-    if (!gameMatches.length) {
-        if (!silent) showNotification(`Игра "${searchTerm}" не найдена`, 'error');
-        document.getElementById('searchResults').innerHTML = `
-            <div class="empty"><h3>Игра "${searchTerm}" не найдена</h3></div>
-        `;
-        return;
-    }
-    if (gameMatches.length > 1) {
-        showGamePickList(gameMatches);
-        return;
-    }
-    const foundGame = gameMatches[0];
-    
-    console.log(`✅ Найдена игра: "${foundGame.name}"`);
-    
-    // ============================================================
-    // ПОКАЗЫВАЕМ ЗАГРУЗКУ
-    // ============================================================
-    const resultsContainer = document.getElementById('searchResults');
-    resultsContainer.innerHTML = `
-        <div style="text-align: center; padding: 40px; color: #64748b;">
-            <div style="font-size: 2em; margin-bottom: 15px;">⏳</div>
-            <div>Загрузка аккаунтов и продаж для "${foundGame.name}"...</div>
-        </div>
-    `;
-    
-    // ===== ЗАГРУЖАЕМ АККАУНТЫ =====
-    const loadedAccounts = window.loadAccountsOnDemand
-        ? await window.loadAccountsOnDemand()
-        : await loadAccountsFromFirebase();
-    if (Array.isArray(loadedAccounts)) {
-        accounts = loadedAccounts;
-        window.accounts = loadedAccounts;
-    }
-    
-    // ===== ЗАГРУЖАЕМ ПРОДАЖИ =====
-    console.log(`📥 Загружаем свежие продажи для "${foundGame.name}"...`);
-    
-    let gameSales = [];
-    
-    try {
-        if (window.loadSalesOnDemand) {
-            gameSales = await window.loadSalesOnDemand(foundGame.id);
-        } else {
-            const db = firebaseSync ? firebaseSync.db : firebase.database();
-            const snapshot = await db.ref('sales').once('value');
-            if (snapshot.exists()) {
-                const salesObj = snapshot.val();
-                const allSales = Object.values(salesObj || {});
-                
-                const gameAccounts = accounts.filter(acc => sameId(acc.gameId, foundGame.id));
-                const accountIds = gameAccounts.map(acc => acc.id);
-                gameSales = allSales.filter(sale => accountIds.includes(sale.accountId));
-            }
-        }
-    } catch (error) {
-        console.error('❌ Ошибка загрузки продаж:', error);
-        gameSales = [];
-    }
-    
-    // ===== СОХРАНЯЕМ В ПАМЯТЬ =====
-    window.sales = gameSales;
-    sales = gameSales;
-    
-    console.log(`✅ Загружено ${gameSales.length} продаж для "${foundGame.name}"`);
-    
-    // ===== ФИЛЬТРУЕМ АККАУНТЫ =====
-    const gameAccounts = accounts.filter(acc => sameId(acc.gameId, foundGame.id));
-    
-    console.log(`📊 Найдено: ${gameAccounts.length} аккаунтов, ${gameSales.length} продаж`);
-    
-    // ===== ОБНОВЛЯЕМ UI =====
-    const statsBtn = document.getElementById('showStatsBtn');
-    if (statsBtn) {
-        if (gameAccounts.length > 0) {
-            statsBtn.style.display = 'inline-block';
-            statsBtn.textContent = `📊 Статистика (${gameAccounts.length} акк.)`;
-            statsBtn.setAttribute('data-game-id', foundGame.id);
-        } else {
-            statsBtn.style.display = 'none';
-        }
-    }
-    
-    document.getElementById('statsSection').style.display = 'none';
-    updateToggleButtonUI();
-    displaySearchResults(gameAccounts, foundGame.name);
-    
-    // Показываем ТОЧНОЕ название игры в поле поиска
-    searchInput.value = foundGame.name;
-    
-    if (gameAccounts.length === 0 && !silent) {
-        showNotification(`По игре "${foundGame.name}" не найдено аккаунтов`, 'info');
-    }
-}// ============================================================
-// ПОИСК ПО ИГРЕ (С УМНЫМ ПОИСКОМ ТОЧНОГО СОВПАДЕНИЯ)
+// ПОИСК ПО ИГРЕ
 // ============================================================
 async function searchByGame(silent = false) {
     const searchInput = document.getElementById('managerGameSearch');
@@ -4357,34 +4247,6 @@ function openListedSale(index) {
     if (sale) showSaleDetails(sale);
 }
 
-function debugPositionSales(accountId, positionType, positionIndex) {
-    console.log('🔍 Отладка продаж для позиции:', { accountId, positionType, positionIndex });
-    
-    const expectedId = `${accountId}_${positionType}_${positionIndex}`;
-    console.log('Ожидаемый ID (без timestamp):', expectedId);
-    
-    const allSalesForPosition = sales.filter(sale => {
-        return sale.accountId === accountId && 
-               sale.positionType === positionType &&
-               sale.positionIndex === positionIndex;
-    });
-    
-    console.log('Найденные продажи:', allSalesForPosition);
-    
-    if (allSalesForPosition.length === 0) {
-        console.log('❌ Продажи не найдены в фильтре по полям');
-        
-        // Ищем по ID
-        const byId = sales.find(s => s.id && s.id.includes(expectedId));
-        console.log('Поиск по части ID:', byId);
-    }
-    
-    return allSalesForPosition;
-}
-
-// ============================================================
-// ОТОБРАЖЕНИЕ РЕЗУЛЬТАТОВ ПОИСКА
-// ============================================================
 // ============================================================
 // ОТОБРАЖЕНИЕ РЕЗУЛЬТАТОВ ПОИСКА
 // ============================================================
@@ -5759,7 +5621,6 @@ function addLoadAllSalesButton() {
     console.log('✅ Кнопка "Загрузить все продажи" добавлена');
 }
 
-// Добавь в script.js
 function logSaleOperation(operation, sale, success, error = null) {
     const log = {
         timestamp: new Date().toISOString(),
@@ -5785,7 +5646,6 @@ function logSaleOperation(operation, sale, success, error = null) {
     }
 }
 
-// Добавь в script.js
 function validateAndFixSalesData() {
     console.log('🔍 Проверка целостности данных продаж...');
     
@@ -7441,8 +7301,6 @@ function refreshSearchResultsAfterSaleUpdate() {
         results.innerHTML = '';
     }
 }
-
-// Добавьте в script.js после функций для игр
 
 // Функция поиска в списке игр
 function searchGamesList() {
