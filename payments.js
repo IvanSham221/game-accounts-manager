@@ -469,8 +469,10 @@ async function settlePaidHold(hold) {
     const existing = await saleRef.once('value');
     if (!existing.exists()) {
         const sale = buildPaidSale(saved);
+        if (typeof sales !== 'undefined' && !sales.some((item) => item.id === sale.id)) sales.push(sale);
         if (window.dataSync && window.dataSync.saveSale) await window.dataSync.saveSale(sale);
         else await saleRef.set(sale);
+        if (typeof compactSalesAfterDelete === 'function') await compactSalesAfterDelete(sale);
     }
     refreshOpenSearch();
 }

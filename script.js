@@ -5422,6 +5422,8 @@ async function confirmSaleAndShowData() {
             console.log('📱 Firebase недоступен, только локальное сохранение');
         }
 
+        await compactSalesAfterDelete(newSale);
+
         // ===== 4. ПОКАЗЫВАЕМ РЕЗУЛЬТАТ =====
         if (firebaseSuccess) {
             showNotification('✅ Продажа сохранена в облаке!', 'success');
@@ -7430,13 +7432,22 @@ async function compactSalesAfterDelete(removed) {
             && !item.isTransplanted
             && !item.isFreeSale)
         .sort((a, b) => Number(a.positionIndex) - Number(b.positionIndex) || String(a.datetime || '').localeCompare(String(b.datetime || '')));
-    for (let i = 0; i < siblings.length; i++) {
-        const nextIndex = i + 1;
-        if (Number(siblings[i].positionIndex) === nextIndex) continue;
-        siblings[i].positionIndex = nextIndex;
-        if (window.dataSync && window.dataSync.saveSale) {
-            await window.dataSync.saveSale(siblings[i]);
+    const blocked = new Set((window.paymentHolds || [])
+        .filter((hold) => hold.status === 'pending'
+            && sameId(hold.accountId, removed.accountId)
+            && hold.positionType === removed.positionType
+            && Number(hold.expiresAt) > Date.now())
+        .map((hold) => Number(hold.positionIndex)));
+    let cursor = 1;
+    for (const item of siblings) {
+        while (blocked.has(cursor)) cursor += 1;
+        if (Number(item.positionIndex) !== cursor) {
+            item.positionIndex = cursor;
+            if (window.dataSync && window.dataSync.saveSale) {
+                await window.dataSync.saveSale(item);
+            }
         }
+        cursor += 1;
     }
 }
 
