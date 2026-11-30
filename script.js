@@ -3014,10 +3014,10 @@ function openAccountEditModal(accountId) {
             <div id="accountCommentsList" class="edit-comments">
                 ${renderCommentsListForEditModal(account.comments || [], account.id)}
             </div>
+            <label class="edit-caption" for="newAccountComment">Комментарии</label>
             <div class="edit-inline">
-                <span class="edit-caption">Комментарии</span>
-                <textarea id="newAccountComment" placeholder="Новый комментарий" rows="1" class="input"></textarea>
-                <button type="button" onclick="addCommentFromEditModal(${account.id})" class="btn btn-primary btn-small">Добавить</button>
+                <textarea id="newAccountComment" placeholder="Новый комментарий" rows="2" class="input"></textarea>
+                <button type="button" onclick="addCommentFromEditModal(${account.id})" class="btn btn-primary edit-comment-add">Добавить</button>
             </div>
         </div>
 
