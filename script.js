@@ -6028,112 +6028,25 @@ Rules for using the game (P2):
     function renderModal() {
         const isEn = window.currentLanguage === 'EN';
         
-        // Текущие тексты
-        const currentOrderData = isEn ? window.currentOrderDataEN : window.currentOrderDataRU;
-        const currentInstruction = isEn ? instructionEN : instructionRU;
-        const currentRules = isEn 
-            ? (isP2 ? rulesP2_EN : rulesP3_EN)
-            : (isP2 ? rulesP2_RU : rulesP3_RU);
-        const currentReview = marketplace === 'avito'
-            ? review_AVITO
-            : (isEn ? review_EN : review_RU);
-
-        // Тексты для кнопок и заголовков
-        const dataTitle = isEn ? 'Customer data:' : 'Данные для клиента:';
-        const instructionTitle = isEn ? `Instructions for ${getPositionName(positionType)}:` : `Инструкция для ${getPositionName(positionType)}:`;
-        const rulesTitle = isEn 
-            ? (isP2 ? 'Rules for P2:' : 'Rules for P3:')
-            : (isP2 ? 'Правила для П2:' : 'Правила для П3:');
-        const reviewTitle = isEn ? 'Feedback' : 'Отзыв';
-        const copyDataBtn = isEn ? 'Copy data' : 'Скопировать данные';
-        const copyInstructionBtn = isEn ? 'Copy instructions' : 'Скопировать инструкцию';
-        const copyRulesBtn = isEn ? 'Copy rules' : 'Скопировать правила';
-        const copyReviewBtn = isEn ? 'Copy feedback' : 'Скопировать отзыв';
-        const doneBtn = isEn ? 'Done' : 'Готово';
-
-        // Генерируем HTML блоков в зависимости от площадки
-        let marketplaceBlocksHTML = '';
-        
-        if (marketplace === 'telegram') {
-            marketplaceBlocksHTML = `
-                <!-- Правила (только для выбранной позиции) -->
-                <div class="instruction-section" style="background: linear-gradient(135deg, #fff3cd 0%, #ffe69c 100%); border-color: #ffc107; margin-top: 15px; padding: 20px; border-radius: 15px;">
-                    <h4 style="color: #856404; margin-bottom: 10px;">${rulesTitle}</h4>
-                    <div style="background: white; padding: 15px; border-radius: 8px; border: 1px solid #ffe69c; font-size: 13px; white-space: pre-wrap; margin-bottom: 10px;">${currentRules}</div>
-                    <button class="btn btn-warning btn-small" onclick="window.copyRules()" style="width: 100%;"><span style="margin-right: 8px;">📋</span> ${copyRulesBtn}</button>
-                </div>
-                <!-- Отзыв -->
-                <div class="instruction-section" style="background: linear-gradient(135deg, #d1e7dd 0%, #b8dfd0 100%); border-color: #20c997; margin-top: 15px; padding: 20px; border-radius: 15px;">
-                    <h4 style="color: #0f5132; margin-bottom: 10px;">${reviewTitle}:</h4>
-                    <div style="background: white; padding: 15px; border-radius: 8px; border: 1px solid #b8dfd0; font-size: 13px; white-space: pre-wrap; margin-bottom: 10px;">${currentReview}</div>
-                    <button class="btn btn-success btn-small" onclick="window.copyReview()" style="width: 100%;"><span style="margin-right: 8px;">📋</span> ${copyReviewBtn}</button>
-                </div>
-            `;
-        } else if (marketplace === 'avito') {
-            marketplaceBlocksHTML = `
-                <!-- Правила (только для выбранной позиции) -->
-                <div class="instruction-section" style="background: linear-gradient(135deg, #fff3cd 0%, #ffe69c 100%); border-color: #ffc107; margin-top: 15px; padding: 20px; border-radius: 15px;">
-                    <h4 style="color: #856404; margin-bottom: 10px;">${rulesTitle}</h4>
-                    <div style="background: white; padding: 15px; border-radius: 8px; border: 1px solid #ffe69c; font-size: 13px; white-space: pre-wrap; margin-bottom: 10px;">${currentRules}</div>
-                    <button class="btn btn-warning btn-small" onclick="window.copyRules()" style="width: 100%;"><span style="margin-right: 8px;">📋</span> ${copyRulesBtn}</button>
-                </div>
-                <!-- Отзыв Авито -->
-                <div class="instruction-section" style="background: linear-gradient(135deg, #d1e7dd 0%, #b8dfd0 100%); border-color: #20c997; margin-top: 15px; padding: 20px; border-radius: 15px;">
-                    <h4 style="color: #0f5132; margin-bottom: 10px;">${reviewTitle}:</h4>
-                    <div style="background: white; padding: 15px; border-radius: 8px; border: 1px solid #b8dfd0; font-size: 13px; white-space: pre-wrap; margin-bottom: 10px;">${currentReview}</div>
-                    <button class="btn btn-success btn-small" onclick="window.copyReview()" style="width: 100%;"><span style="margin-right: 8px;">📋</span> ${copyReviewBtn}</button>
-                </div>
-            `;
-        }
+        const hasReview = marketplace === 'telegram' || marketplace === 'avito';
+        const codesLeft = psnCodesArray.length
+            ? `<p class="handoff-note">Кодов осталось: ${psnCodesArray.length}</p>`
+            : '';
 
         const modalContent = document.getElementById('saleModalContent');
         modalContent.innerHTML = `
-            <h2 style="text-align: center; margin-bottom: 25px;">
-                <span style="display: inline-block; margin-right: 10px;">✅</span>
-                Продажа оформлена!
-            </h2>
-            
-            <!-- Языковая панель -->
-            <div class="language-switcher" style="display: flex; justify-content: center; gap: 10px; margin-bottom: 25px; padding: 15px; background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%); border-radius: 15px; border: 1px solid #e2e8f0;">
-                <button onclick="window.switchLanguage('RU')" class="language-btn" style="padding: 10px 25px; border-radius: 25px; border: 2px solid ${!isEn ? '#4361ee' : '#e2e8f0'}; background: ${!isEn ? '#4361ee' : 'white'}; color: ${!isEn ? 'white' : '#64748b'}; font-weight: 600; cursor: pointer;">🇷🇺 Русский</button>
-                <button onclick="window.switchLanguage('EN')" class="language-btn" style="padding: 10px 25px; border-radius: 25px; border: 2px solid ${isEn ? '#4361ee' : '#e2e8f0'}; background: ${isEn ? '#4361ee' : 'white'}; color: ${isEn ? 'white' : '#64748b'}; font-weight: 600; cursor: pointer;">🇬🇧 English</button>
-            </div>
-            
-            <!-- Данные для клиента -->
-            <div id="orderDataSection" class="sale-success-section" style="background: linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%); padding: 25px; border-radius: 15px; border: 1px solid #bbf7d0; margin-bottom: 25px;">
-                <h3 style="color: #16a34a; margin-bottom: 20px;"><span>📋</span> <span>${dataTitle}</span></h3>
-                <div style="background: white; padding: 20px; border-radius: 10px; border: 1px solid #e2e8f0; font-family: 'Courier New', monospace; font-size: 14px; line-height: 1.6; margin-bottom: 20px; white-space: pre-wrap; word-break: break-word;">${currentOrderData}</div>
-                <button class="btn btn-success btn-small" onclick="window.copyAccountData()" style="width: 100%;"><span style="margin-right: 8px;">📋</span> ${copyDataBtn}</button>
-            </div>
-            
-            <!-- Инструкция по активации -->
-            <div id="instructionSection" class="instruction-section" style="background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%); padding: 25px; border-radius: 15px; border: 1px solid #bfdbfe; margin-bottom: 25px;">
-                <h3 style="color: #2563eb; margin-bottom: 15px;"><span>📖</span> <span>${instructionTitle}</span></h3>
-                <div style="background: white; padding: 20px; border-radius: 10px; border: 1px solid #e2e8f0; max-height: 300px; overflow-y: auto; font-size: 13.5px; line-height: 1.5; color: #4b5563; white-space: pre-wrap; margin-bottom: 10px;">${currentInstruction.replace(/\n/g, '<br>')}</div>
-                <button class="btn btn-primary btn-small" onclick="window.copyInstruction()" style="width: 100%;"><span style="margin-right: 8px;">📝</span> ${copyInstructionBtn}</button>
-            </div>
-            
-            <!-- ДИНАМИЧЕСКИЕ БЛОКИ (только правила для выбранной позиции) -->
-            <div id="marketplaceBlocksContainer">
-                ${marketplaceBlocksHTML}
-            </div>
-            
-            <!-- Оставшиеся коды -->
-            ${psnCodesArray.length > 0 ? `
-                <div class="remaining-codes" style="background: #f8fafc; padding: 20px; border-radius: 15px; border: 1px solid #e2e8f0; margin: 25px 0;">
-                    <h4 style="color: #475569; margin-bottom: 15px;"><span>🔑</span> <span>${isEn ? `Remaining codes (${psnCodesArray.length}):` : `Оставшиеся коды (${psnCodesArray.length}):`}</span></h4>
-                    <div class="codes-list" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px;">
-                        ${psnCodesArray.map(code => `<div style="background: white; padding: 10px 15px; border-radius: 8px; border: 1px solid #e2e8f0; font-family: 'Courier New', monospace; font-size: 12px; text-align: center; word-break: break-all;">${code}</div>`).join('')}
-                    </div>
+            <div class="handoff">
+                <h2 class="handoff-title">Продажа оформлена</h2>
+                <div class="handoff-lang">
+                    <button type="button" class="${isEn ? '' : 'is-on'}" onclick="window.switchLanguage('RU')">Русский</button>
+                    <button type="button" class="${isEn ? 'is-on' : ''}" onclick="window.switchLanguage('EN')">English</button>
                 </div>
-            ` : ''}
-            
-            <!-- Кнопка закрытия -->
-            <div class="order-buttons" style="display: flex; gap: 15px; justify-content: center; padding-top: 20px; border-top: 1px solid #e2e8f0;">
-                <button class="btn btn-primary" onclick="closeSaleModalAndRefresh()" style="padding: 12px 24px; flex: 1; background: #10b981; border-color: #10b981;" id="closeSaleBtn">
-                    <span style="margin-right: 8px;">✅</span>
-                    ${doneBtn}
-                </button>
+                ${codesLeft}
+                <button type="button" class="handoff-copy" onclick="window.copyAccountData()">Скопировать данные</button>
+                <button type="button" class="handoff-copy" onclick="window.copyInstruction()">Скопировать инструкцию</button>
+                <button type="button" class="handoff-copy" onclick="window.copyRules()">Скопировать правила</button>
+                ${hasReview ? `<button type="button" class="handoff-copy" onclick="window.copyReview()">Скопировать отзыв</button>` : ''}
+                <button type="button" class="handoff-done" id="closeSaleBtn" onclick="closeSaleModalAndRefresh()">Готово</button>
             </div>
         `;
     }
