@@ -1822,11 +1822,73 @@ h3 {
     opacity: 0.65;
 }
 
-#salePrice {
+#salePrice,
+#massSaleTotalPrice {
     font-size: 28px;
     text-align: center;
     letter-spacing: -0.04em;
     padding: 14px;
+}
+
+.mass-lines {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 220px;
+    overflow: auto;
+}
+
+.mass-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.mass-line-info {
+    flex: 1;
+    min-width: 0;
+}
+
+.mass-line-info b,
+.mass-line-info span {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mass-line-info b {
+    font-size: 13px;
+}
+
+.mass-line-info span {
+    color: var(--gray);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.mass-line input {
+    width: 84px;
+    border: 1px solid var(--panel-border);
+    border-radius: 12px;
+    padding: 8px;
+    font: inherit;
+    font-weight: 700;
+    text-align: center;
+    background: var(--light);
+    color: var(--dark);
+}
+
+.mass-line-remove {
+    border: 0;
+    background: transparent;
+    color: var(--gray);
+    font-size: 16px;
+    cursor: pointer;
+}
+
+#saleModal .modal-content:has(.mass-sheet) {
+    max-width: 520px;
 }
 
 .sale-sheet-row {

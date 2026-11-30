@@ -245,6 +245,99 @@ async function startPlategaSale(ctx) {
 }
 window.startPlategaSale = startPlategaSale;
 
+async function startPlategaCart(ctx) {
+    const user = security.getCurrentUser();
+    if (!user) {
+        showNotification('Сначала войдите в CRM', 'warning');
+        return false;
+    }
+    const items = ctx.items || [];
+    if (!items.length) return false;
+    const total = items.reduce((sum, item) => sum + (Number(item.price) || 0), 0);
+    const names = items.map((item) => `${item.account.gameName || ''} ${item.positionName || ''}`.trim());
+    let description = names.join(', ');
+    if (description.length > 120) description = `${items.length} позиций`;
+    setSaleModalStatus('Создаю ссылку...');
+    let created;
+    try {
+        created = await requestPaymentLink({
+            amount: total,
+            description,
+            platform: ctx.marketplace
+        });
+    } catch (error) {
+        const message = error.message || 'Не удалось создать ссылку';
+        setSaleModalStatus(message, true);
+        showNotification(message, 'error', 6000);
+        return false;
+    }
+
+    const now = Date.now();
+    let reservedCount = 0;
+    for (const item of items) {
+        const hold = {
+            id: paymentHoldKey(item.account.id, item.positionType, item.positionIndex),
+            accountId: item.account.id,
+            accountLogin: item.account.psnLogin || '',
+            gameName: item.account.gameName || '',
+            positionType: item.positionType,
+            positionName: item.positionName,
+            positionIndex: Number(item.positionIndex),
+            price: Number(item.price) || 0,
+            marketplace: ctx.marketplace,
+            paymentMethod: 'platega',
+            notes: ctx.notes || '',
+            orderId: created.order,
+            payUrl: created.url,
+            status: 'pending',
+            soldBy: user.username,
+            soldByName: user.name,
+            managerRole: user.role,
+            createdAt: now,
+            expiresAt: now + PLATEGA_CRM.holdMs,
+            saleId: '',
+            dismissed: false
+        };
+        let reserved = false;
+        try {
+            const ref = firebase.database().ref('paymentHolds/' + hold.id);
+            const tx = await ref.transaction((current) => {
+                if (current && current.status === 'pending' && Number(current.expiresAt) > Date.now()) return;
+                return hold;
+            });
+            reserved = Boolean(tx.committed);
+        } catch (error) {
+            reserved = false;
+        }
+        if (reserved) {
+            reservedCount += 1;
+            window.paymentHolds = (window.paymentHolds || []).filter((row) => row.id !== hold.id);
+            window.paymentHolds.push(hold);
+        }
+    }
+
+    await copyPaymentLink(clientPayMessage(created.url));
+    const box = document.getElementById('saleModalContent');
+    if (box) {
+        const note = reservedCount === items.length
+            ? 'Текст уже в буфере, его можно сразу отправить клиенту. Позиции жёлтые 30 минут.'
+            : 'Текст уже в буфере. Не все позиции зарезервировались — обнови страницу и проверь корзину.';
+        box.innerHTML = renderPayLinkSheet(created.url, description, total, ctx.marketplace, true)
+            .replace('Текст уже в буфере, его можно сразу отправить клиенту. Слот жёлтый 30 минут.', note);
+        const copyButton = document.getElementById('plategaCopyAgain');
+        if (copyButton) {
+            copyButton.onclick = async () => {
+                const ok = await copyPaymentLink(clientPayMessage(created.url));
+                copyButton.textContent = ok ? 'Скопировано' : 'Не вышло';
+                setTimeout(() => { copyButton.textContent = 'Копировать'; }, 1400);
+            };
+        }
+    }
+    refreshOpenSearch();
+    return true;
+}
+window.startPlategaCart = startPlategaCart;
+
 function renderHoldSheet(hold) {
     const minutes = Math.max(1, Math.ceil((Number(hold.expiresAt) - Date.now()) / 60000));
     const who = hold.soldByName || hold.soldBy || 'менеджер';
@@ -330,6 +423,12 @@ async function cancelPaymentHold(hold) {
 
     try {
         await releaseHold(hold);
+        const siblings = (window.paymentHolds || []).filter((item) => item.orderId === hold.orderId
+            && item.id !== hold.id
+            && item.status === 'pending');
+        for (const sibling of siblings) {
+            await releaseHold(sibling);
+        }
     } catch (error) {
         setSaleModalStatus('Ссылка уже не примет оплату, но слот не освободился. Нажми отмену ещё раз.', true);
         if (button) {

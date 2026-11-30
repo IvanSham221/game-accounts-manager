@@ -10940,174 +10940,91 @@ function openMassSaleModal() {
         showNotification('Корзина пуста', 'info');
         return;
     }
-    
+
     const moscowTime = getSimpleMoscowDateTime();
-    
-    // Формируем список позиций с полями для цен
-    let itemsHTML = '';
-    massSaleCart.forEach((item, index) => {
-        itemsHTML += `
-            <div class="mass-sale-item" style="flex-wrap: wrap; gap: 10px;">
-                <div class="mass-sale-item-info" style="flex: 1; min-width: 200px;">
-                    <div class="mass-sale-item-game">
-                        🎮 ${item.gameName} — ${item.positionName} #${item.positionIndex}
-                    </div>
-                    <div class="mass-sale-item-login">
-                        ${item.accountLogin}
-                    </div>
-                </div>
-                
-                <!-- Поле цены для каждой позиции -->
-                <div style="display: flex; align-items: center; gap: 8px;">
-                    <label style="font-size: 0.85em; color: #64748b; white-space: nowrap;">
-                        Цена:
-                    </label>
-                    <input type="number" 
-                           class="mass-sale-item-price"
-                           data-index="${index}"
-                           value="${item.price || ''}"
-                           placeholder="0"
-                           min="0"
-                           step="1"
-                           oninput="onItemPriceChange(${index}, this.value)"
-                           style="
-                               width: 80px;
-                               padding: 6px 10px;
-                               border: 2px solid #e2e8f0;
-                               border-radius: 6px;
-                               font-size: 14px;
-                               font-weight: 600;
-                               text-align: center;
-                               transition: all 0.2s;
-                           "
-                           onfocus="this.style.borderColor='#4361ee'; this.style.boxShadow='0 0 0 3px rgba(67, 97, 238, 0.1)'"
-                           onblur="this.style.borderColor='#e2e8f0'; this.style.boxShadow='none'">
-                    <span style="font-weight: 600; color: #64748b;">₽</span>
-                </div>
-                
-                <!-- Кнопка удаления -->
-                <button class="mass-sale-item-remove" onclick="removeFromCart(${index})" title="Убрать">
-                    ✕
-                </button>
+    const itemsHTML = massSaleCart.map((item, index) => `
+        <div class="mass-line">
+            <div class="mass-line-info">
+                <b>${attrText(item.gameName)} · ${attrText(item.positionName)} #${item.positionIndex}</b>
+                <span>${attrText(item.accountLogin)}</span>
             </div>
-        `;
-    });
-    
-    // Создаём модалку
-    let modal = document.getElementById('massSaleModal');
-    
-    if (!modal) {
-        modal = document.createElement('div');
-        modal.id = 'massSaleModal';
-        modal.className = 'mass-sale-modal';
-        document.body.appendChild(modal);
-    }
-    
-    modal.className = 'mass-sale-modal active';
-    modal.innerHTML = `
-        <div class="mass-sale-modal-content">
-            <div class="mass-sale-modal-header">
-                <div class="mass-sale-modal-title">
-                    🛒 Корзина (${massSaleCart.length} поз.)
-                </div>
-                <button class="mass-sale-modal-close" onclick="closeMassSaleModal()">×</button>
-            </div>
-            
-            <!-- Список позиций с ценами -->
-            <div class="mass-sale-list">
-                ${itemsHTML}
-            </div>
-            
-            <!-- Форма -->
-            <div class="mass-sale-form">
-                <div class="mass-sale-form-group">
-                    <label class="mass-sale-form-label">
-                        💰 Итого (₽):
-                    </label>
-                    <input type="number" 
-                           id="massSaleTotalPrice" 
-                           class="mass-sale-form-input" 
-                           placeholder="Введите общую сумму"
-                           style="font-size: 18px; font-weight: 600; text-align: center; background: #f0fdf4; border-color: #10b981;"
-                           oninput="onMassSaleTotalChange()">
-                    <div style="font-size: 0.8em; color: #64748b; margin-top: 5px; text-align: center;">
-                        ℹ️ Измените сумму — цены распределятся пропорционально
-                    </div>
-                </div>
-                
-                <div class="mass-sale-form-group">
-                    <label class="mass-sale-form-label">
-                        🏪 Площадка продажи:
-                    </label>
-                    <select id="massSaleMarketplace" 
-                            class="mass-sale-form-input"
-                            onchange="onMassSaleMarketplaceChange()">
-                        <option value="funpay" selected>Funpay (комиссия 3%)</option>
-                        <option value="telegram">Telegram (без комиссии)</option>
-                        <option value="avito">Avito (без комиссии)</option>
+            <input type="number" class="mass-sale-item-price" data-index="${index}" value="${item.price || ''}" placeholder="0" min="0" oninput="onItemPriceChange(${index}, this.value)">
+            <button type="button" class="mass-line-remove" onclick="removeFromCart(${index})" title="Убрать">✕</button>
+        </div>
+    `).join('');
+
+    const modalContent = document.getElementById('saleModalContent');
+    if (!modalContent) return;
+    modalContent.innerHTML = `
+        <div class="sale-sheet mass-sheet">
+            <div class="pay-sheet-kicker">Корзина · ${massSaleCart.length}</div>
+            <div class="sale-sheet-title">Несколько позиций</div>
+            <div class="mass-lines">${itemsHTML}</div>
+            <label class="sale-field">
+                <span>Итого</span>
+                <input type="number" id="massSaleTotalPrice" inputmode="numeric" placeholder="0" oninput="onMassSaleTotalChange()">
+            </label>
+            <div class="sale-sheet-row">
+                <label class="sale-field">
+                    <span>Оплата</span>
+                    <select id="massSalePayment" onchange="syncMassPayment()">
+                        <option value="platega">Platega</option>
+                        <option value="card_vanya">Иван</option>
+                        <option value="card_vadim">Вадим</option>
+                        <option value="card_hihi">Хихи</option>
+                        <option value="card_danil">Данил</option>
+                        <option value="funpay">Funpay</option>
                     </select>
-                </div>
-                
-                <div class="mass-sale-form-row">
-                    <div class="mass-sale-form-group">
-                        <label class="mass-sale-form-label">📅 Дата:</label>
-                        <input type="date" 
-                               id="massSaleDate" 
-                               class="mass-sale-form-input" 
-                               value="${moscowTime.date}">
-                    </div>
-                    <div class="mass-sale-form-group">
-                        <label class="mass-sale-form-label">⏰ Время:</label>
-                        <input type="time" 
-                               id="massSaleTime" 
-                               class="mass-sale-form-input" 
-                               value="${moscowTime.time}">
-                    </div>
-                </div>
-                
-                <div class="mass-sale-form-group">
-                    <label class="mass-sale-form-label">📝 Примечания:</label>
-                    <input type="text" 
-                           id="massSaleNotes" 
-                           class="mass-sale-form-input" 
-                           placeholder="Дополнительная информация (необязательно)">
-                </div>
+                </label>
+                <label class="sale-field">
+                    <span>Площадка</span>
+                    <select id="massSaleMarketplace" onchange="updateMassCommission()">
+                        <option value="avito" selected>Avito</option>
+                        <option value="telegram">Telegram</option>
+                    </select>
+                </label>
             </div>
-            
-            <!-- Комиссия -->
-            <div class="mass-sale-commission" id="massSaleCommission">
-                <div class="mass-sale-commission-row">
-                    <span class="mass-sale-commission-label">💰 Комиссия Funpay (3%):</span>
-                    <span class="mass-sale-commission-value red" id="massSaleCommissionAmount">0 ₽</span>
+            <p id="massSaleCommission" class="sale-sheet-fee" style="display:none;">К получению <b id="massSaleFinalAmount">0 ₽</b> · комиссия <span id="massSaleCommissionAmount">0 ₽</span></p>
+            <label class="sale-field">
+                <span>Ссылка</span>
+                <input type="text" id="massSaleNotes" placeholder="На клиента">
+            </label>
+            <details class="sale-sheet-more">
+                <summary>Дата</summary>
+                <div class="sale-sheet-row">
+                    <input type="date" id="massSaleDate" value="${moscowTime.date}">
+                    <input type="time" id="massSaleTime" value="${moscowTime.time}">
                 </div>
-                <div class="mass-sale-commission-row">
-                    <span class="mass-sale-commission-label">✅ К получению:</span>
-                    <span class="mass-sale-commission-value green" id="massSaleFinalAmount">0 ₽</span>
-                </div>
-            </div>
-            
-            <!-- Кнопки -->
-            <div class="mass-sale-buttons">
-                <button class="mass-sale-btn mass-sale-btn-clear" onclick="clearCart()">
-                    🗑️ Очистить
-                </button>
-                <button class="mass-sale-btn mass-sale-btn-confirm" 
-                        id="massSaleConfirmBtn"
-                        onclick="confirmMassSale()">
-                    ✅ Подтвердить продажу
-                </button>
+            </details>
+            <div class="pay-sheet-actions">
+                <button type="button" class="pay-sheet-btn-quiet" onclick="clearCart()">Очистить</button>
+                <button type="button" class="pay-sheet-btn-primary" id="massSaleConfirmBtn" onclick="confirmMassSale()">Создать ссылку</button>
             </div>
         </div>
     `;
-    
-    // Обновляем общую сумму
+
     updateTotalPrice();
-    
-    // Фокус на поле суммы
-    setTimeout(() => {
-        const priceInput = document.getElementById('massSaleTotalPrice');
-        if (priceInput) priceInput.focus();
-    }, 100);
+    openModal('saleModal');
+    setTimeout(() => syncMassPayment(), 50);
+}
+
+function syncMassPayment() {
+    const pay = document.getElementById('massSalePayment');
+    const market = document.getElementById('massSaleMarketplace');
+    const button = document.getElementById('massSaleConfirmBtn');
+    if (!pay || !market) return;
+    const keep = market.value === 'telegram' ? 'telegram' : 'avito';
+    if (pay.value === 'funpay') {
+        market.innerHTML = '<option value="funpay">Funpay</option>';
+        market.value = 'funpay';
+        market.disabled = true;
+    } else {
+        market.innerHTML = '<option value="avito">Avito</option><option value="telegram">Telegram</option>';
+        market.value = keep;
+        market.disabled = false;
+    }
+    if (button) button.textContent = pay.value === 'platega' ? 'Создать ссылку' : 'Продать';
+    updateMassCommission();
 }
 
 // ============================================================
@@ -11324,64 +11241,70 @@ function updateItemPricesUI() {
 // ============================================================
 // ИЗМЕНЕНИЕ ПЛОЩАДКИ
 // ============================================================
-function onMassSaleMarketplaceChange() {
-    updateMassCommission();
-}
-
-function onMassSaleMarketplaceChange() {
-    updateMassCommission();
-}
-
-// ============================================================
-// ОБНОВИТЬ РАСЧЁТ КОМИССИИ
-// ============================================================
 function updateMassCommission() {
     const marketplaceSelect = document.getElementById('massSaleMarketplace');
     const commissionBlock = document.getElementById('massSaleCommission');
-    
-    if (!marketplaceSelect) return;
-    
+    if (!marketplaceSelect || !commissionBlock) return;
+
     const marketplace = marketplaceSelect.value;
     const total = massSaleCart.reduce((sum, item) => sum + (item.price || 0), 0);
-    
     if (marketplace === 'funpay' && total > 0) {
-        // Считаем комиссию по каждой позиции отдельно
         let totalCommission = 0;
         let totalFinal = 0;
-        
         massSaleCart.forEach(item => {
             const commissionData = calculateFPCommission(item.price || 0);
             totalCommission += commissionData.commission;
             totalFinal += commissionData.final;
         });
-        
-        if (commissionBlock) commissionBlock.classList.add('visible');
-        
+        commissionBlock.style.display = '';
         const commissionEl = document.getElementById('massSaleCommissionAmount');
         const finalEl = document.getElementById('massSaleFinalAmount');
-        
-        if (commissionEl) commissionEl.textContent = `-${totalCommission.toLocaleString('ru-RU')} ₽`;
+        if (commissionEl) commissionEl.textContent = `${totalCommission.toLocaleString('ru-RU')} ₽`;
         if (finalEl) finalEl.textContent = `${totalFinal.toLocaleString('ru-RU')} ₽`;
     } else {
-        if (commissionBlock) commissionBlock.classList.remove('visible');
+        commissionBlock.style.display = 'none';
     }
 }
 
 // ============================================================
 // ПОДТВЕРДИТЬ МАССОВУЮ ПРОДАЖУ
 // ============================================================
+async function massSlotsTaken() {
+    try {
+        if (window.firebaseSync && window.firebaseSync.reloadAllSales) await window.firebaseSync.reloadAllSales();
+    } catch (error) {
+        console.warn('Не удалось обновить продажи перед корзиной', error);
+    }
+    for (const item of massSaleCart) {
+        if (getPositionHold(item.accountId, item.positionType, item.positionIndex)) return item;
+        if (getPositionSaleInfo(item.accountId, item.positionType, item.positionIndex)) return item;
+        const all = window.firebaseSync && window.firebaseSync._allSales;
+        if (Array.isArray(all) && all.some((sale) => sameId(sale.accountId, item.accountId)
+            && sale.positionType === item.positionType
+            && Number(sale.positionIndex) === Number(item.positionIndex)
+            && !sale.isTransplanted
+            && !sale.isFreeSale)) return item;
+    }
+    return null;
+}
+
 async function confirmMassSale() {
+    if (window.__massSaving) return;
     const totalInput = document.getElementById('massSaleTotalPrice');
+    const paySelect = document.getElementById('massSalePayment');
     const marketplaceSelect = document.getElementById('massSaleMarketplace');
     const dateInput = document.getElementById('massSaleDate');
     const timeInput = document.getElementById('massSaleTime');
     const notesInput = document.getElementById('massSaleNotes');
-    
+    if (!totalInput || !marketplaceSelect) return;
+
+    const paymentMethod = paySelect ? paySelect.value : '';
+    let marketplace = marketplaceSelect.value;
+    if (paymentMethod === 'funpay') marketplace = 'funpay';
     const total = parseFloat(totalInput.value);
-    const marketplace = marketplaceSelect.value;
-    const saleDate = dateInput.value;
-    const saleTime = timeInput.value;
-    const notes = notesInput.value;
+    const saleDate = dateInput ? dateInput.value : '';
+    const saleTime = timeInput ? timeInput.value : '';
+    const notes = notesInput ? notesInput.value : '';
     
     if (!total || total <= 0) {
         showNotification('Введите сумму продажи', 'warning');
@@ -11392,8 +11315,12 @@ async function confirmMassSale() {
         showNotification('Корзина пуста', 'warning');
         return;
     }
-    
-    // Блокируем кнопку
+    if (massSaleCart.some((item) => !(item.price > 0))) {
+        showNotification('Укажи цену у каждой позиции', 'warning');
+        return;
+    }
+
+    window.__massSaving = true;
     const confirmBtn = document.getElementById('massSaleConfirmBtn');
     if (confirmBtn) {
         confirmBtn.disabled = true;
@@ -11414,6 +11341,44 @@ async function confirmMassSale() {
         timestamp = moscowTime.timestamp;
     }
     
+    const taken = await massSlotsTaken();
+    if (taken) {
+        showNotification(`${taken.gameName || 'Позиция'} уже занята`, 'warning');
+        window.__massSaving = false;
+        if (confirmBtn) {
+            confirmBtn.disabled = false;
+            confirmBtn.textContent = paymentMethod === 'platega' ? 'Создать ссылку' : 'Продать';
+        }
+        return;
+    }
+
+    if (paymentMethod === 'platega') {
+        const items = massSaleCart.map((item) => {
+            const account = accounts.find((acc) => sameId(acc.id, item.accountId));
+            return account ? { account, positionType: item.positionType, positionName: item.positionName, positionIndex: item.positionIndex, price: item.price } : null;
+        }).filter(Boolean);
+        if (items.length !== massSaleCart.length || typeof window.startPlategaCart !== 'function') {
+            showNotification('Оплата Platega ещё не подключена', 'error');
+            window.__massSaving = false;
+            if (confirmBtn) {
+                confirmBtn.disabled = false;
+                confirmBtn.textContent = 'Создать ссылку';
+            }
+            return;
+        }
+        const linked = await window.startPlategaCart({ items, marketplace, notes });
+        window.__massSaving = false;
+        if (linked) {
+            massSaleCart = [];
+            updateCartUI();
+            refreshSearchResults();
+        } else if (confirmBtn) {
+            confirmBtn.disabled = false;
+            confirmBtn.textContent = 'Создать ссылку';
+        }
+        return;
+    }
+
     const currentUser = security.getCurrentUser();
     
     // Создаём продажи
@@ -11472,6 +11437,7 @@ async function confirmMassSale() {
             soldByName: currentUser ? currentUser.name : 'Неизвестно',
             managerRole: currentUser ? currentUser.role : 'unknown',
             marketplace: marketplace,
+            paymentMethod: paymentMethod || '',
             commissionApplied: marketplace === 'funpay',
             timezone: 'Europe/Moscow',
             timezoneOffset: '+03:00',
@@ -11534,31 +11500,23 @@ async function confirmMassSale() {
         await saveToStorage('accounts', accounts);
         
         console.log(`✅ Сохранено ${savedCount} из ${newSales.length} продаж`);
-        
-        // Закрываем модалку корзины
-        closeMassSaleModal();
-        
-        // Очищаем корзину
+        for (const sale of newSales) {
+            if (typeof compactSalesAfterDelete === 'function') await compactSalesAfterDelete(sale);
+        }
+
         massSaleCart = [];
         updateCartUI();
-        
-        // Обновляем результаты
         refreshSearchResults();
-        
-        // Показываем данные клиента
-        setTimeout(() => {
-            showCustomerDataModal(soldPositions, marketplace);
-        }, 500);
-        
-        showNotification(`✅ Продано ${newSales.length} позиций!`, 'success', 3000);
+        window.__massSaving = false;
+        showCustomerDataModal(soldPositions, marketplace);
         
     } catch (error) {
         console.error('❌ Ошибка массовой продажи:', error);
-        showNotification('❌ Ошибка при сохранении продаж', 'error');
-        
+        showNotification('Ошибка при сохранении продаж', 'error');
+        window.__massSaving = false;
         if (confirmBtn) {
             confirmBtn.disabled = false;
-            confirmBtn.textContent = '✅ Подтвердить продажу';
+            confirmBtn.textContent = 'Продать';
         }
     }
 }
@@ -11566,7 +11524,58 @@ async function confirmMassSale() {
 // ============================================================
 // МОДАЛКА С ДАННЫМИ ДЛЯ КЛИЕНТА (С ГРУППИРОВКОЙ + КОПИРОВАНИЕ)
 // ============================================================
+function copyMassPiece(kind, positionType) {
+    const pack = window.__massCopy || {};
+    let text = '';
+    if (kind === 'data') text = pack.data || '';
+    else if (kind === 'review') text = typeof reviewTextForMarketplace === 'function' ? reviewTextForMarketplace(pack.marketplace) : '';
+    else if (kind === 'instruction') text = (typeof POSITION_INSTRUCTIONS !== 'undefined' && POSITION_INSTRUCTIONS[positionType]) || '';
+    else if (kind === 'rules') text = String(positionType || '').includes('p2') ? RULES_P2 : RULES_P3;
+    if (!text) {
+        showNotification('Нечего копировать', 'warning');
+        return;
+    }
+    navigator.clipboard.writeText(text).then(() => {
+        showNotification('Скопировано', 'success');
+    }).catch(() => showNotification('Не удалось скопировать', 'error'));
+}
+
+function renderMassHandoff(soldPositions, marketplace) {
+    const dataBlocks = soldPositions.map((item) => `Игра: ${item.gameName}
+Логин PSN: ${item.psnLogin}
+Пароль PSN: ${item.psnPassword || 'Не указан'}
+Код аутентификации PSN: ${item.psnCode}`).join('\n\n');
+    const types = [];
+    soldPositions.forEach((item) => {
+        if (!types.includes(item.positionType)) types.push(item.positionType);
+    });
+    window.__massCopy = { data: dataBlocks, marketplace };
+    const pieceButtons = types.map((type) => {
+        const name = typeof getPositionName === 'function' ? getPositionName(type) : type;
+        return `<button type="button" class="handoff-copy" onclick="copyMassPiece('instruction','${type}')">Инструкция ${attrText(name)}</button>
+            <button type="button" class="handoff-copy" onclick="copyMassPiece('rules','${type}')">Правила ${attrText(name)}</button>`;
+    }).join('');
+    const review = (marketplace === 'telegram' || marketplace === 'avito')
+        ? `<button type="button" class="handoff-copy" onclick="copyMassPiece('review')">Скопировать отзыв</button>`
+        : '';
+    const modalContent = document.getElementById('saleModalContent');
+    if (!modalContent) return;
+    modalContent.innerHTML = `
+        <div class="handoff">
+            <h2 class="handoff-title">Продажа оформлена</h2>
+            <pre class="handoff-data">${attrText(dataBlocks)}</pre>
+            <button type="button" class="handoff-copy" onclick="copyMassPiece('data')">Скопировать данные</button>
+            ${pieceButtons}
+            ${review}
+            <button type="button" class="handoff-done" onclick="closeSaleModal()">Готово</button>
+        </div>
+    `;
+    openModal('saleModal');
+}
+
 function showCustomerDataModal(soldPositions, marketplace) {
+    renderMassHandoff(soldPositions, marketplace);
+    return;
     // Группируем по позициям (positionType)
     const grouped = {};
     
