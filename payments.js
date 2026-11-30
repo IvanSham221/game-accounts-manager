@@ -559,7 +559,8 @@ async function settlePaidHold(hold) {
     const saleId = `${hold.accountId}_${hold.positionType}_${hold.positionIndex}_${hold.createdAt}`;
     const ref = firebase.database().ref('paymentHolds/' + hold.id);
     const tx = await ref.transaction((current) => {
-        if (!current || current.status !== 'pending') return current;
+        if (!current || current.saleId) return current;
+        if (current.status !== 'pending' && current.status !== 'expired') return current;
         return Object.assign({}, current, { status: 'paid', saleId, paidAt: Date.now() });
     });
     const saved = tx.snapshot.val();
@@ -591,26 +592,29 @@ let paymentPollTimer = null;
 async function pollPaymentHolds() {
     const pending = (window.paymentHolds || []).filter((hold) => hold.status === 'pending');
     for (const hold of pending) {
-        if (Number(hold.expiresAt) <= Date.now()) {
-            await expireHold(hold);
-            continue;
-        }
         if (!hold.orderId) continue;
+        let data = null;
         try {
             const response = await fetch(`${PLATEGA_CRM.statusUrl}?order=${encodeURIComponent(hold.orderId)}`, {
                 headers: { 'X-Crm-Key': PLATEGA_CRM.key }
             });
-            const data = await response.json();
-            if (data.status === 'paid') await settlePaidHold(hold);
-            if (data.status === 'canceled') {
-                await firebase.database().ref('paymentHolds/' + hold.id).transaction((current) => {
-                    if (!current || current.status !== 'pending') return current;
-                    return Object.assign({}, current, { status: 'expired' });
-                });
-            }
+            data = await response.json();
         } catch (error) {
             console.warn('Статус оплаты не проверен', error);
+            continue;
         }
+        if (data.status === 'paid') {
+            await settlePaidHold(hold);
+            continue;
+        }
+        if (data.status === 'canceled') {
+            await firebase.database().ref('paymentHolds/' + hold.id).transaction((current) => {
+                if (!current || current.status !== 'pending') return current;
+                return Object.assign({}, current, { status: 'expired' });
+            });
+            continue;
+        }
+        if (Number(hold.expiresAt) <= Date.now()) await expireHold(hold);
     }
 }
 
