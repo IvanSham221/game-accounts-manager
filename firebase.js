@@ -165,7 +165,7 @@ class FirebaseSync {
         window.loadSalesOnDemand = async function(gameId) {
             console.log(`📥 Загружаем продажи для игры ${gameId}...`);
             try {
-                const allSales = await self.ensureAllSales();
+                const allSales = await self.reloadAllSales();
                 const sourceAccounts = (window.accounts && window.accounts.length) ? window.accounts : (typeof accounts !== 'undefined' ? accounts : []);
                 const accountIds = new Set(
                     sourceAccounts.filter(acc => String(acc.gameId) === String(gameId)).map(acc => String(acc.id))
@@ -331,6 +331,20 @@ class FirebaseSync {
             throw error;
         });
         return this._allSalesPromise;
+    }
+
+    async reloadAllSales() {
+        const snapshot = await this.db.ref('sales').once('value');
+        if (!snapshot.exists()) {
+            if (this._allSales && this._allSales.length) return this._allSales;
+            this._allSales = [];
+            return this._allSales;
+        }
+        const fresh = Object.values(snapshot.val() || {});
+        if (!fresh.length && this._allSales && this._allSales.length) return this._allSales;
+        this._allSales = fresh;
+        this._allSalesPromise = Promise.resolve(fresh);
+        return fresh;
     }
 
     async forceFullSync() {

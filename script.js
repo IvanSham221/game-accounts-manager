@@ -3578,6 +3578,46 @@ function loadGamesForManager() {
     }
 }
 
+function matchingManagerGames(searchLower) {
+    const needle = String(searchLower || '').trim();
+    if (!needle) return [];
+    const byName = (list) => list.slice().sort((a, b) => String(a.name).localeCompare(String(b.name), 'ru'));
+    const exact = games.filter((game) => String(game.name || '').toLowerCase() === needle);
+    if (exact.length) return byName(exact);
+    const starting = games.filter((game) => String(game.name || '').toLowerCase().startsWith(needle));
+    if (starting.length) return byName(starting);
+    return byName(games.filter((game) => String(game.name || '').toLowerCase().includes(needle)));
+}
+
+function showGamePickList(matches) {
+    window.__gamePick = matches;
+    if (typeof hideToggleButton === 'function') hideToggleButton();
+    const stats = document.getElementById('statsSection');
+    if (stats) stats.style.display = 'none';
+    const results = document.getElementById('searchResults');
+    if (!results) return;
+    const cards = matches.map((game, index) => {
+        const name = String(game.name || '').replace(/[&<>"']/g, (ch) => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[ch]));
+        return `<button type="button" class="btn btn-secondary" style="width:100%; text-align:left; margin-bottom:8px;" onclick="pickManagerGame(${index})">${name}</button>`;
+    }).join('');
+    results.innerHTML = `
+        <div style="max-width:560px;">
+            <h3 style="margin:0 0 12px; color:#334155;">Нашлось несколько игр</h3>
+            ${cards}
+        </div>
+    `;
+}
+
+function pickManagerGame(index) {
+    const game = window.__gamePick && window.__gamePick[index];
+    if (!game) return;
+    const input = document.getElementById('managerGameSearch');
+    if (input) input.value = game.name;
+    searchByGame();
+}
+
 // ============================================================
 // ПОИСК ПО ИГРЕ (ВСЕГДА ЗАГРУЖАЕМ СВЕЖИЕ ПРОДАЖИ)
 // ============================================================
@@ -3593,52 +3633,20 @@ async function searchByGame(silent = false) {
         return;
     }
     
-    // ============================================================
-    // ★★★ УМНЫЙ ПОИСК ИГРЫ ★★★
-    // ============================================================
     const searchLower = searchTerm.toLowerCase().trim();
-    
-    // 1. Сначала ищем ТОЧНОЕ совпадение
-    let foundGame = games.find(game => 
-        game.name.toLowerCase() === searchLower
-    );
-    
-    // 2. Если не нашли — ищем игры, которые НАЧИНАЮТСЯ с поиска
-    if (!foundGame) {
-        const startingMatches = games.filter(game => 
-            game.name.toLowerCase().startsWith(searchLower)
-        );
-        
-        if (startingMatches.length > 0) {
-            // Сортируем по длине названия (короткие — базовые версии — сначала)
-            startingMatches.sort((a, b) => a.name.length - b.name.length);
-            foundGame = startingMatches[0];
-            console.log(`🎯 Найдено по началу: "${foundGame.name}"`);
-        }
-    }
-    
-    // 3. Если всё ещё не нашли — ищем по вхождению
-    if (!foundGame) {
-        const containsMatches = games.filter(game => 
-            game.name.toLowerCase().includes(searchLower)
-        );
-        
-        if (containsMatches.length > 0) {
-            // Сортируем по длине названия
-            containsMatches.sort((a, b) => a.name.length - b.name.length);
-            foundGame = containsMatches[0];
-            console.log(`🎯 Найдено по вхождению: "${foundGame.name}"`);
-        }
-    }
-    
-    // 4. Если ничего не нашли
-    if (!foundGame) {
+    const gameMatches = matchingManagerGames(searchLower);
+    if (!gameMatches.length) {
         if (!silent) showNotification(`Игра "${searchTerm}" не найдена`, 'error');
         document.getElementById('searchResults').innerHTML = `
             <div class="empty"><h3>Игра "${searchTerm}" не найдена</h3></div>
         `;
         return;
     }
+    if (gameMatches.length > 1) {
+        showGamePickList(gameMatches);
+        return;
+    }
+    const foundGame = gameMatches[0];
     
     console.log(`✅ Найдена игра: "${foundGame.name}"`);
     
@@ -3732,52 +3740,20 @@ async function searchByGame(silent = false) {
         return;
     }
     
-    // ============================================================
-    // ★★★ УМНЫЙ ПОИСК ИГРЫ ★★★
-    // ============================================================
     const searchLower = searchTerm.toLowerCase().trim();
-    
-    // 1. Сначала ищем ТОЧНОЕ совпадение
-    let foundGame = games.find(game => 
-        game.name.toLowerCase() === searchLower
-    );
-    
-    // 2. Если не нашли — ищем игры, которые НАЧИНАЮТСЯ с поиска
-    if (!foundGame) {
-        const startingMatches = games.filter(game => 
-            game.name.toLowerCase().startsWith(searchLower)
-        );
-        
-        if (startingMatches.length > 0) {
-            // Сортируем по длине названия (короткие — базовые версии — сначала)
-            startingMatches.sort((a, b) => a.name.length - b.name.length);
-            foundGame = startingMatches[0];
-            console.log(`🎯 Найдено по началу: "${foundGame.name}"`);
-        }
-    }
-    
-    // 3. Если всё ещё не нашли — ищем по вхождению
-    if (!foundGame) {
-        const containsMatches = games.filter(game => 
-            game.name.toLowerCase().includes(searchLower)
-        );
-        
-        if (containsMatches.length > 0) {
-            // Сортируем по длине названия
-            containsMatches.sort((a, b) => a.name.length - b.name.length);
-            foundGame = containsMatches[0];
-            console.log(`🎯 Найдено по вхождению: "${foundGame.name}"`);
-        }
-    }
-    
-    // 4. Если ничего не нашли
-    if (!foundGame) {
+    const gameMatches = matchingManagerGames(searchLower);
+    if (!gameMatches.length) {
         if (!silent) showNotification(`Игра "${searchTerm}" не найдена`, 'error');
         document.getElementById('searchResults').innerHTML = `
             <div class="empty"><h3>Игра "${searchTerm}" не найдена</h3></div>
         `;
         return;
     }
+    if (gameMatches.length > 1) {
+        showGamePickList(gameMatches);
+        return;
+    }
+    const foundGame = gameMatches[0];
     
     console.log(`✅ Найдена игра: "${foundGame.name}"`);
     
@@ -5289,7 +5265,40 @@ function syncSalePaymentMethod() {
 // ============================================================
 // ИСПРАВЛЕННАЯ ФУНКЦИЯ СОХРАНЕНИЯ ПРОДАЖ (С РАЗДЕЛЕНИЕМ ХРАНИЛИЩ)
 // ============================================================
+async function ensureSlotFree(accountId, positionType, positionIndex) {
+    const account = accounts.find((item) => sameId(item.id, accountId));
+    try {
+        if (account && window.loadSalesOnDemand) await window.loadSalesOnDemand(account.gameId);
+        else if (window.firebaseSync && window.firebaseSync.reloadAllSales) await window.firebaseSync.reloadAllSales();
+    } catch (error) {
+        console.warn('Не удалось обновить продажи перед записью', error);
+    }
+    if (getPositionHold(accountId, positionType, positionIndex)) return 'hold';
+    if (getPositionSaleInfo(accountId, positionType, positionIndex)) return 'sale';
+    const all = window.firebaseSync && window.firebaseSync._allSales;
+    if (Array.isArray(all) && all.some((sale) => sameId(sale.accountId, accountId)
+        && sale.positionType === positionType
+        && Number(sale.positionIndex) === Number(positionIndex)
+        && !sale.isTransplanted
+        && !sale.isFreeSale)) return 'sale';
+    return '';
+}
+
 async function confirmSaleAndShowData() {
+    if (window.__saleSaving) return;
+    window.__saleSaving = true;
+    const saleButton = document.getElementById('saleConfirmBtn');
+    if (saleButton) saleButton.disabled = true;
+    try {
+        await confirmSaleAndShowDataNow();
+    } finally {
+        window.__saleSaving = false;
+        const still = document.getElementById('saleConfirmBtn');
+        if (still) still.disabled = false;
+    }
+}
+
+async function confirmSaleAndShowDataNow() {
     const salePrice = document.getElementById('salePrice').value;
     const paymentMethod = document.getElementById('salePaymentMethod')?.value || '';
     let marketplace = document.getElementById('saleMarketplace').value;
@@ -5307,6 +5316,18 @@ async function confirmSaleAndShowData() {
 
     if (!salePrice) {
         showNotification('Введите цену продажи', 'warning');
+        return;
+    }
+
+    const taken = await ensureSlotFree(
+        window.currentSaleAccount,
+        window.currentSalePosition,
+        window.currentSalePositionIndex
+    );
+    if (taken) {
+        showNotification(taken === 'hold' ? 'Этот слот уже ждёт оплату' : 'Этот слот уже продан', 'warning');
+        closeSaleModal();
+        try { refreshSearchResultsAfterSaleUpdate(); } catch (error) {}
         return;
     }
 
