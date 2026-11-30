@@ -2202,6 +2202,7 @@ h3 {
 }
 
 body.dark-theme {
+    color-scheme: dark;
     --primary: #60a5fa;
     --primary-dark: #3b82f6;
     --secondary: #38bdf8;
@@ -2209,7 +2210,7 @@ body.dark-theme {
     --danger: #f87171;
     --light: #0b1220;
     --dark: #eef3fb;
-    --gray: #9aa8bd;
+    --gray: #c5d0e0;
     --gray-light: #1e293b;
     --panel: rgba(18, 24, 38, 0.9);
     --panel-border: rgba(255, 255, 255, 0.08);
@@ -7084,4 +7085,306 @@ body.dark-theme .position-market {
     .mass-sale-item-price {
         width: 100% !important;
     }
+}
+
+/* ==================== ТЁМНАЯ ТЕМА: КОНТРАСТ ==================== */
+body.dark-theme .modal-content h2,
+body.dark-theme .modal-content h3,
+body.dark-theme .modal-content h4,
+body.dark-theme .section h2,
+body.dark-theme .section h3,
+body.dark-theme .section h4,
+body.dark-theme .form-group label,
+body.dark-theme .comment-name,
+body.dark-theme .comment-text,
+body.dark-theme .worker-name,
+body.dark-theme .worker-card .stat-value,
+body.dark-theme .price-new,
+body.dark-theme .platform-title,
+body.dark-theme .stats-header h3,
+body.dark-theme .game-title h3,
+body.dark-theme .position-type-label,
+body.dark-theme .total-positions,
+body.dark-theme .sale-info-item span,
+body.dark-theme .sale-info-item strong,
+body.dark-theme #editForm .edit-comment-author,
+body.dark-theme #editForm .edit-comment-text,
+body.dark-theme #editForm .pos-field label,
+body.dark-theme .critical-game-header h3,
+body.dark-theme .recommendation-header h3,
+body.dark-theme .position-name,
+body.dark-theme .login-form h1,
+body.dark-theme .login-form label {
+    color: #eef3fb;
+}
+
+body.dark-theme .comment-meta,
+body.dark-theme .worker-details,
+body.dark-theme .worker-card .stat-label,
+body.dark-theme .sale-info-item strong,
+body.dark-theme #editForm label,
+body.dark-theme #editForm .edit-caption,
+body.dark-theme #editForm .edit-comment-time,
+body.dark-theme .close {
+    color: #c5d0e0;
+}
+
+body.dark-theme .close:hover {
+    color: #fda4af;
+}
+
+body.dark-theme #editForm .flip-face,
+body.dark-theme #editForm .flip-back,
+body.dark-theme #editForm .edit-comments,
+body.dark-theme .deact-panel,
+body.dark-theme .sale-info,
+body.dark-theme .comment-item,
+body.dark-theme .simple-chart,
+body.dark-theme .game-stat-row,
+body.dark-theme .position-stat,
+body.dark-theme .summary-item,
+body.dark-theme .add-game-form,
+body.dark-theme .worker-card,
+body.dark-theme .worker-stats,
+body.dark-theme .login-form,
+body.dark-theme .notification {
+    background: #172033;
+    border-color: rgba(255, 255, 255, 0.1);
+    color: #eef3fb;
+}
+
+body.dark-theme #editForm .flip:not(.is-open):hover .flip-front {
+    background: #1e293b;
+    border-color: #60a5fa;
+}
+
+body.dark-theme #editForm .flip.is-empty .flip-front {
+    color: #b6c4d6;
+}
+
+body.dark-theme #editForm .edit-comment {
+    border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+body.dark-theme #editForm .edit-comment-del {
+    background: rgba(248, 113, 113, 0.14);
+    color: #fecaca;
+    border-color: rgba(248, 113, 113, 0.35);
+}
+
+body.dark-theme .deact-btn,
+body.dark-theme .account-login-btn {
+    background: #1e293b;
+    color: #eef3fb;
+    border-color: rgba(255, 255, 255, 0.12);
+}
+
+body.dark-theme .deact-btn-on {
+    background: rgba(248, 113, 113, 0.16);
+    color: #fecaca;
+    border-color: rgba(248, 113, 113, 0.35);
+}
+
+body.dark-theme .deact-btn-auto,
+body.dark-theme .account-deact-btn {
+    background: #2563eb;
+    color: #fff;
+}
+
+body.dark-theme .position-item,
+body.dark-theme .positions-info,
+body.dark-theme .price-card,
+body.dark-theme .platform-prices,
+body.dark-theme .position-price,
+body.dark-theme .platform-total,
+body.dark-theme .autocomplete-dropdown,
+body.dark-theme .language-filter-btn:not(.active) {
+    background: #1e293b;
+    color: #eef3fb;
+    border-color: rgba(255, 255, 255, 0.1);
+}
+
+body.dark-theme .position-item span,
+body.dark-theme .position-name {
+    color: #c5d0e0;
+}
+
+body.dark-theme .position-item strong,
+body.dark-theme .position-value {
+    color: #f8fafc;
+}
+
+body.dark-theme .btn-info {
+    background: #1e293b;
+    color: #eef3fb;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+body.dark-theme .deact-status.is-on,
+body.dark-theme .deact-status.is-ready,
+body.dark-theme .deact-pill.is-ready {
+    color: #6ee7b7;
+}
+
+body.dark-theme .deact-status.is-off,
+body.dark-theme .account-simple.fully-sold .account-simple-login {
+    color: #fecaca;
+}
+
+body.dark-theme input:not(.flip-input):not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="button"]):not([type="submit"]),
+body.dark-theme select,
+body.dark-theme textarea,
+body.dark-theme .input-small,
+body.dark-theme .login-form input,
+body.dark-theme .input-group input {
+    background: #0f172a !important;
+    color: #eef3fb !important;
+    border-color: rgba(255, 255, 255, 0.16) !important;
+}
+
+body.dark-theme input::placeholder,
+body.dark-theme textarea::placeholder {
+    color: #9aabc2;
+    opacity: 1;
+}
+
+body.dark-theme option {
+    background: #0f172a;
+    color: #eef3fb;
+}
+
+body.dark-theme .notification.success {
+    background: #064e3b;
+    color: #ecfdf5;
+}
+
+body.dark-theme .notification.error {
+    background: #7f1d1d;
+    color: #fef2f2;
+}
+
+body.dark-theme .notification.info {
+    background: #1e3a8a;
+    color: #eff6ff;
+}
+
+body.dark-theme .notification.warning {
+    background: #78350f;
+    color: #fffbeb;
+}
+
+body.dark-theme .status-active {
+    background: rgba(6, 78, 59, 0.55);
+    color: #86efac;
+}
+
+body.dark-theme .status-inactive {
+    background: rgba(127, 29, 29, 0.5);
+    color: #fecaca;
+}
+
+body.dark-theme [style*="color:#2d3748"],
+body.dark-theme [style*="color: #2d3748"],
+body.dark-theme [style*="color:#1e293b"],
+body.dark-theme [style*="color: #1e293b"],
+body.dark-theme [style*="color:#334155"],
+body.dark-theme [style*="color: #334155"],
+body.dark-theme [style*="color:#374151"],
+body.dark-theme [style*="color: #374151"] {
+    color: #eef3fb !important;
+}
+
+body.dark-theme [style*="color:#475569"],
+body.dark-theme [style*="color: #475569"],
+body.dark-theme [style*="color:#4a5568"],
+body.dark-theme [style*="color: #4a5568"],
+body.dark-theme [style*="color:#64748b"],
+body.dark-theme [style*="color: #64748b"] {
+    color: #c5d0e0 !important;
+}
+
+body.dark-theme [style*="color:#166534"],
+body.dark-theme [style*="color: #166534"],
+body.dark-theme [style*="color:#065f46"],
+body.dark-theme [style*="color: #065f46"],
+body.dark-theme [style*="color:#047857"],
+body.dark-theme [style*="color: #047857"] {
+    color: #86efac !important;
+}
+
+body.dark-theme [style*="color:#dc2626"],
+body.dark-theme [style*="color: #dc2626"],
+body.dark-theme [style*="color:#b91c1c"],
+body.dark-theme [style*="color: #b91c1c"],
+body.dark-theme [style*="color:#991b1b"],
+body.dark-theme [style*="color: #991b1b"],
+body.dark-theme [style*="color:#c62828"],
+body.dark-theme [style*="color: #c62828"] {
+    color: #fecaca !important;
+}
+
+body.dark-theme [style*="background:#f1f5f9"],
+body.dark-theme [style*="background: #f1f5f9"],
+body.dark-theme [style*="background:#f8fafc"],
+body.dark-theme [style*="background: #f8fafc"],
+body.dark-theme [style*="background:white"],
+body.dark-theme [style*="background: white"],
+body.dark-theme [style*="background:#fff"],
+body.dark-theme [style*="background: #fff"] {
+    background: #1e293b !important;
+}
+
+body.dark-theme [style*="background:#fef2f2"],
+body.dark-theme [style*="background: #fef2f2"],
+body.dark-theme [style*="background:#fee2e2"],
+body.dark-theme [style*="background: #fee2e2"],
+body.dark-theme [style*="background:#ffebee"],
+body.dark-theme [style*="background: #ffebee"] {
+    background: rgba(127, 29, 29, 0.55) !important;
+}
+
+body.dark-theme [style*="background:#f0fdf4"],
+body.dark-theme [style*="background: #f0fdf4"],
+body.dark-theme [style*="background:#dcfce7"],
+body.dark-theme [style*="background: #dcfce7"],
+body.dark-theme [style*="background:#d1fae5"],
+body.dark-theme [style*="background: #d1fae5"] {
+    background: rgba(6, 78, 59, 0.55) !important;
+}
+
+body.dark-theme [style*="background:#eff6ff"],
+body.dark-theme [style*="background: #eff6ff"],
+body.dark-theme [style*="background:#dbeafe"],
+body.dark-theme [style*="background: #dbeafe"],
+body.dark-theme [style*="background:#f0f9ff"],
+body.dark-theme [style*="background: #f0f9ff"] {
+    background: rgba(30, 58, 138, 0.55) !important;
+}
+
+body.dark-theme [style*="background:#fef3c7"],
+body.dark-theme [style*="background: #fef3c7"],
+body.dark-theme [style*="background:#fff7ed"],
+body.dark-theme [style*="background: #fff7ed"],
+body.dark-theme [style*="background:#fffbeb"],
+body.dark-theme [style*="background: #fffbeb"] {
+    background: rgba(120, 53, 15, 0.55) !important;
+}
+
+body.dark-theme [style*="background:#e2e8f0"],
+body.dark-theme [style*="background: #e2e8f0"] {
+    background: #334155 !important;
+}
+
+body.dark-theme [style*="color:#92400e"],
+body.dark-theme [style*="color: #92400e"] {
+    color: #fcd34d !important;
+}
+
+body.dark-theme [style*="color:#1e40af"],
+body.dark-theme [style*="color: #1e40af"],
+body.dark-theme [style*="color:#2563eb"],
+body.dark-theme [style*="color: #2563eb"],
+body.dark-theme [style*="color:#0c4a6e"],
+body.dark-theme [style*="color: #0c4a6e"] {
+    color: #93c5fd !important;
 }
