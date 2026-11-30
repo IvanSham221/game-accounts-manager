@@ -6042,6 +6042,7 @@ Rules for using the game (P2):
                     <button type="button" class="${isEn ? 'is-on' : ''}" onclick="window.switchLanguage('EN')">English</button>
                 </div>
                 ${codesLeft}
+                <pre class="handoff-data">${sanitizeHTML(isEn ? window.currentOrderDataEN : window.currentOrderDataRU)}</pre>
                 <button type="button" class="handoff-copy" onclick="window.copyAccountData()">Скопировать данные</button>
                 <button type="button" class="handoff-copy" onclick="window.copyInstruction()">Скопировать инструкцию</button>
                 <button type="button" class="handoff-copy" onclick="window.copyRules()">Скопировать правила</button>

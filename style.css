@@ -1707,6 +1707,21 @@ h3 {
     font-weight: 600;
 }
 
+.handoff-data {
+    margin: 0;
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: var(--light);
+    border: 1px solid var(--panel-border);
+    color: var(--dark);
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
 .handoff-copy,
 .handoff-done {
     width: 100%;
