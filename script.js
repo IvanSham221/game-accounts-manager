@@ -2690,8 +2690,6 @@ function displayAccounts(accountsToShow = accounts) {
             </div>
             
             <div class="account-actions">
-                <button class="btn btn-primary btn-small" onclick="loginPsnAccount(${account.id})">Войти</button>
-                <button class="btn btn-primary btn-small" onclick="autoDeactivateAccount(${account.id})">Автодеактивация</button>
                 <button class="btn btn-primary btn-small" onclick="editAccount(${account.id})">✏️ Редактировать</button>
                 <button class="btn btn-danger btn-small" onclick="deleteAccount(${account.id})">🗑️ Удалить</button>
             </div>
@@ -2753,8 +2751,6 @@ function displayFreeAccounts() {
             </div>
             
             <div class="account-actions">
-                <button class="btn btn-primary btn-small" onclick="loginPsnAccount(${account.id})">Войти</button>
-                <button class="btn btn-primary btn-small" onclick="autoDeactivateAccount(${account.id})">Автодеактивация</button>
                 <button class="btn btn-success btn-small" onclick="attachGameToAccount(${account.id})">🎮 Привязать игру</button>
                 <button class="btn btn-primary btn-small" onclick="editAccount(${account.id})">✏️ Редактировать</button>
                 <button class="btn btn-danger btn-small" onclick="deleteAccount(${account.id})">🗑️ Удалить</button>
@@ -3030,6 +3026,7 @@ function openAccountEditModal(accountId) {
                     </div>
                 </div>
                 <div class="deact-actions">
+                    <button type="button" class="deact-btn" onclick="loginPsnAccount(${account.id})">Войти</button>
                     <button id="toggleDeactivationBtn"
                             class="deact-btn ${account.deactivated ? 'deact-btn-on' : ''}"
                             onclick="toggleAccountDeactivation(${account.id})">
@@ -4401,8 +4398,6 @@ function displaySearchResults(accountsList, gameName, options = {}) {
                                     <div class="account-simple-login" onclick="openAccountEditModal(${account.id})">
                                         ${account.psnLogin}
                                     </div>
-                                    <button type="button" class="account-login-btn" onclick="event.stopPropagation(); loginPsnAccount(${account.id})">Войти</button>
-                                    <button type="button" class="account-login-btn account-deact-btn" onclick="event.stopPropagation(); autoDeactivateAccount(${account.id})">Автодеактивация</button>
                                 </div>
                                 <span class="account-simple-game">${account.gameName || 'Свободный'}${account.deactivated ? `<span class="deact-pill${deactLine(account).ready ? ' is-ready' : ''}">${deactLine(account).text}</span>` : ''}</span>
                             </div>
