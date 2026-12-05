@@ -57,7 +57,15 @@
     claimBar: document.getElementById('inboxClaimBar'),
     claimHint: document.getElementById('inboxClaimHint'),
     btnClaim: document.getElementById('inboxClaim'),
+    btnDecline: document.getElementById('inboxDecline'),
     btnPin: document.getElementById('inboxPin'),
+    btnInvite: document.getElementById('inboxInvite'),
+    btnTransfer: document.getElementById('inboxTransfer'),
+    handoff: document.getElementById('inboxHandoff'),
+    handoffForm: document.getElementById('inboxHandoffForm'),
+    handoffTitle: document.getElementById('inboxHandoffTitle'),
+    handoffManager: document.getElementById('inboxHandoffManager'),
+    handoffComment: document.getElementById('inboxHandoffComment'),
     btnRelease: document.getElementById('inboxRelease'),
     btnClose: document.getElementById('inboxClose'),
     btnRead: document.getElementById('inboxRead'),
@@ -198,8 +206,20 @@
     if (!chatId || !firebase?.database) throw new Error('Нет доступа к базе');
     await firebase.database().ref(`inboxChats/${chatId}`).update(patch);
     const prev = state.chats[chatId] || { id: chatId };
-    state.chats[chatId] = { ...prev, ...patch, id: chatId };
-    return state.chats[chatId];
+    const next = { ...prev, id: chatId };
+    Object.entries(patch).forEach(([key, value]) => {
+      if (!key.includes('/')) {
+        next[key] = value;
+        return;
+      }
+      const [root, child] = key.split('/');
+      const bag = { ...(next[root] && typeof next[root] === 'object' ? next[root] : {}) };
+      if (value == null) delete bag[child];
+      else bag[child] = value;
+      next[root] = Object.keys(bag).length ? bag : null;
+    });
+    state.chats[chatId] = next;
+    return next;
   }
 
   function toast(text, type = 'info') {
@@ -216,8 +236,12 @@
     const q = state.query.trim().toLowerCase();
     return chatList()
       .filter((c) => {
-        if (state.tab === 'incoming') return c.status === 'open';
-        if (state.tab === 'mine') return c.status === 'assigned' && c.assigneeId === m.id;
+        const handoff = myHandoff(c);
+        if (state.tab === 'incoming') return c.status === 'open' || Boolean(handoff);
+        if (state.tab === 'mine') {
+          if (handoff) return false;
+          return c.status === 'assigned' && inMyChats(c, m.id);
+        }
         if (state.tab === 'closed') return c.status === 'closed';
         return true;
       })
@@ -230,12 +254,17 @@
         return hay.includes(q);
       })
       .sort((a, b) => {
+        if (state.tab === 'incoming') {
+          const ah = myHandoff(a) ? 1 : 0;
+          const bh = myHandoff(b) ? 1 : 0;
+          if (ah !== bh) return bh - ah;
+        }
         if (state.tab === 'mine') {
-          const ap = a.pinnedAt ? 1 : 0;
-          const bp = b.pinnedAt ? 1 : 0;
+          const ap = pinStamp(a) ? 1 : 0;
+          const bp = pinStamp(b) ? 1 : 0;
           if (ap !== bp) return bp - ap;
-          if (ap && bp && a.pinnedAt !== b.pinnedAt) {
-            return String(b.pinnedAt).localeCompare(String(a.pinnedAt));
+          if (ap && bp && pinStamp(a) !== pinStamp(b)) {
+            return String(pinStamp(b)).localeCompare(String(pinStamp(a)));
           }
         }
         return String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
@@ -257,11 +286,13 @@
     const m = me();
     const all = chatList();
     if (els.counts.incoming) {
-      els.counts.incoming.textContent = String(all.filter((c) => c.status === 'open').length);
+      els.counts.incoming.textContent = String(
+        all.filter((c) => c.status === 'open' || myHandoff(c)).length
+      );
     }
     if (els.counts.mine) {
       els.counts.mine.textContent = String(
-        all.filter((c) => c.status === 'assigned' && c.assigneeId === m.id).length
+        all.filter((c) => c.status === 'assigned' && inMyChats(c, m.id) && !myHandoff(c)).length
       );
     }
     if (els.counts.closed) {
@@ -385,8 +416,9 @@
 
   function tabForChat(chat) {
     const m = me();
+    if (myHandoff(chat)) return 'incoming';
     if (chat?.status === 'closed') return 'closed';
-    if (chat?.status === 'assigned' && chat.assigneeId === m.id) return 'mine';
+    if (chat?.status === 'assigned' && inMyChats(chat, m.id)) return 'mine';
     if (chat?.status === 'open') return 'incoming';
     if (chat?.status === 'assigned') return 'mine';
     return state.tab;
@@ -437,21 +469,30 @@
         const when = formatListTime(c.updatedAt);
         const buyer = c.buyerName || 'Покупатель';
         const title = c.itemTitle || buyer;
-        const sub =
+        const handoff = myHandoff(c);
+        const waiting = Object.values(c.handoffs || {})
+          .filter((item) => item?.toName)
+          .map((item) => item.toName);
+        let sub =
           c.itemTitle && c.itemTitle !== buyer
-            ? `<div class="inbox-item-sub">${escapeHtml(buyer)}${
-                c.itemPrice ? ` · ${escapeHtml(c.itemPrice)}` : ''
-              }</div>`
-            : c.itemPrice
-              ? `<div class="inbox-item-sub">${escapeHtml(c.itemPrice)}</div>`
-              : '';
+            ? `${buyer}${c.itemPrice ? ` · ${c.itemPrice}` : ''}`
+            : c.itemPrice || '';
+        if (handoff) {
+          const kind = handoff.type === 'transfer' ? 'Передача' : 'Приглашение';
+          sub = `от ${handoff.fromName || 'менеджера'} · ${kind}${
+            handoff.comment ? ` · ${handoff.comment}` : ''
+          }`;
+        } else if (state.tab === 'mine' && waiting.length) {
+          sub = `${sub ? `${sub} · ` : ''}ждёт ${waiting.join(', ')}`;
+        }
+        const pinned = Boolean(pinStamp(c));
         const pin =
           state.tab === 'mine'
-            ? `<span class="inbox-pin${c.pinnedAt ? ' is-on' : ''}" data-pin="${escapeHtml(
+            ? `<span class="inbox-pin${pinned ? ' is-on' : ''}" data-pin="${escapeHtml(
                 String(c.id)
-              )}" title="${c.pinnedAt ? 'Открепить' : 'Закрепить'}" role="button"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M14 4v5l2 2v2h-3v7l-1 1-1-1v-7H8v-2l2-2V4h4z"/></svg></span>`
+              )}" title="${pinned ? 'Открепить' : 'Закрепить'}" role="button"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M14 4v5l2 2v2h-3v7l-1 1-1-1v-7H8v-2l2-2V4h4z"/></svg></span>`
             : '';
-        const pinnedCls = state.tab === 'mine' && c.pinnedAt ? ' is-pinned' : '';
+        const pinnedCls = state.tab === 'mine' && pinned ? ' is-pinned' : '';
         return `
         <button type="button" class="inbox-item${active}${unreadCls}${pinnedCls}" data-id="${escapeHtml(c.id)}">
           ${avatarBox('inbox-avatar', buyer, buyerAvatarSrc(c))}
@@ -460,7 +501,7 @@
               <strong>${escapeHtml(title)}</strong>
               <span>${pin}${unread}${when ? `<span class="inbox-list-time">${escapeHtml(when)}</span>` : ''}</span>
             </div>
-            ${sub}
+            ${sub ? `<div class="inbox-item-sub">${escapeHtml(sub)}</div>` : ''}
             <div class="inbox-item-msg">${escapeHtml(previewText(c))}</div>
           </div>
         </button>`;
@@ -584,6 +625,44 @@
   function idsEqual(a, b) {
     if (typeof sameId === 'function') return sameId(a, b);
     return String(a) === String(b);
+  }
+
+  function managerKey(id) {
+    return String(id || '').replace(/[.#$/[\]]/g, '_').slice(0, 80);
+  }
+
+  function handoffFor(chat, id) {
+    if (!chat?.handoffs || id == null || id === '') return null;
+    const key = managerKey(id);
+    const direct = chat.handoffs[key];
+    if (direct && (idsEqual(direct.toId, id) || managerKey(direct.toId) === key)) return direct;
+    return (
+      Object.values(chat.handoffs).find(
+        (item) => item && (idsEqual(item.toId, id) || managerKey(item.toId) === key)
+      ) || null
+    );
+  }
+
+  function myHandoff(chat) {
+    return handoffFor(chat, me().id);
+  }
+
+  function isMate(chat, id) {
+    return Object.values(chat?.mates || {}).some(
+      (mate) => mate && (idsEqual(mate.id, id) || managerKey(mate.id) === managerKey(id))
+    );
+  }
+
+  function pinStamp(chat) {
+    const m = me();
+    const own = chat?.pins?.[managerKey(m.id)];
+    if (own) return own;
+    if (chat?.pinnedAt && idsEqual(chat.assigneeId, m.id)) return chat.pinnedAt;
+    return '';
+  }
+
+  function inMyChats(chat, id) {
+    return idsEqual(chat?.assigneeId, id) || isMate(chat, id);
   }
 
   function isSlotSold(accountId, positionType, positionIndex) {
@@ -1411,18 +1490,27 @@
     els.thread?.classList.remove('hidden');
 
     const m = me();
-    const isMine = chat.status === 'assigned' && chat.assigneeId === m.id;
+    const handoff = myHandoff(chat);
+    const isOwner = chat.status === 'assigned' && idsEqual(chat.assigneeId, m.id);
+    const isMateHere = isMate(chat, m.id);
+    const isMine = isOwner || isMateHere;
     const isOpen = chat.status === 'open';
     const isClosed = chat.status === 'closed';
     const isAdmin = m.role === 'admin';
     const isAssigned = chat.status === 'assigned';
-    const canWrite = isMine || (isAdmin && isAssigned);
-    const canClaim = isOpen || isClosed;
+    const canWrite = !handoff && (isMine || (isAdmin && isAssigned));
+    const canClaim = !handoff && (isOpen || isClosed);
+    const canManage = isOwner || (isAdmin && isAssigned);
     const buyerName = chat.buyerName || 'Покупатель';
     const mUrl = messengerUrl(chat);
     const channelBits = [channelName(chat)];
     if (chat.itemTitle) channelBits.push(chat.itemTitle);
     if (chat.itemPrice) channelBits.push(chat.itemPrice);
+    const mateNames = Object.values(chat.mates || {})
+      .map((mate) => mate?.name)
+      .filter(Boolean);
+    if (isMateHere && chat.assigneeName) channelBits.push(`ведёт ${chat.assigneeName}`);
+    if (mateNames.length) channelBits.push(mateNames.join(', '));
 
     if (els.meta) {
       els.meta.innerHTML = `
@@ -1439,13 +1527,18 @@
         </div>`;
     }
 
-    // Incoming / archive → claim into «Мои». Mine: write + manage.
-    els.claimBar?.classList.toggle('hidden', !canClaim);
+    els.claimBar?.classList.toggle('hidden', !(canClaim || handoff));
     if (els.btnClaim) {
-      els.btnClaim.textContent = isClosed ? 'Взять в «Мои»' : 'Принять диалог';
+      els.btnClaim.textContent = handoff ? 'Принять' : isClosed ? 'Взять в «Мои»' : 'Принять диалог';
     }
+    els.btnDecline?.classList.toggle('hidden', !handoff);
     if (els.claimHint) {
-      if (isClosed) {
+      if (handoff) {
+        const kind = handoff.type === 'transfer' ? 'Передал диалог' : 'Пригласил в диалог';
+        const comment = handoff.comment ? `\n${handoff.comment}` : '';
+        els.claimHint.textContent = `${kind}: ${handoff.fromName || 'менеджер'}${comment}`;
+        els.claimHint.classList.remove('hidden');
+      } else if (isClosed) {
         const who = chat.closedByName || chat.assigneeName;
         els.claimHint.textContent = who
           ? `В архиве · закрыл: ${who}`
@@ -1459,13 +1552,16 @@
     els.composer?.classList.toggle('hidden', !canWrite);
     els.btnPin?.classList.toggle('hidden', !isMine);
     if (els.btnPin) {
-      const pinned = Boolean(chat.pinnedAt);
-      els.btnPin.textContent = pinned ? 'Открепить' : 'Закрепить';
+      const pinned = Boolean(pinStamp(chat));
       els.btnPin.classList.toggle('is-on', pinned);
+      els.btnPin.title = pinned ? 'Открепить' : 'Закрепить';
+      els.btnPin.setAttribute('aria-label', els.btnPin.title);
     }
-    els.btnRelease?.classList.toggle('hidden', !canWrite);
-    els.btnClose?.classList.toggle('hidden', !canWrite);
-    els.btnRead?.classList.toggle('hidden', !(canWrite || isClosed));
+    els.btnInvite?.classList.toggle('hidden', !isMine || Boolean(handoff));
+    els.btnTransfer?.classList.toggle('hidden', !canManage || Boolean(handoff));
+    els.btnRelease?.classList.toggle('hidden', !canManage);
+    els.btnClose?.classList.toggle('hidden', !canManage);
+    els.btnRead?.classList.toggle('hidden', !(canWrite || isClosed || handoff));
 
     if (canWrite) {
       const replyTab = els.modeTabs?.querySelector('[data-mode="reply"]');
@@ -1514,6 +1610,7 @@
     state.selectedId = id;
     state.timelineSig = '';
     state.animateNextThread = id;
+    closeHandoff();
     state.selectedGame = null;
     state.accountHits = [];
     state.gameHits = [];
@@ -1886,7 +1983,7 @@
     const chat = state.chats[id];
     const m = me();
     if (!id) throw new Error('Диалог не выбран');
-    if (chat?.status === 'assigned' && (chat.assigneeId === m.id || m.role === 'admin')) return;
+    if (chat?.status === 'assigned' && (idsEqual(chat.assigneeId, m.id) || isMate(chat, m.id) || m.role === 'admin')) return;
     throw new Error('Сначала примите диалог');
   }
 
@@ -2033,8 +2130,12 @@
     try {
       const chat = state.chats[chatId];
       const m = me();
-      if (!chat || chat.status !== 'assigned' || chat.assigneeId !== m.id) return;
-      await saveChatPatch(chat.id, { pinnedAt: chat.pinnedAt ? null : new Date().toISOString() });
+      if (!chat || chat.status !== 'assigned' || !inMyChats(chat, m.id)) return;
+      const key = managerKey(m.id);
+      const on = Boolean(pinStamp(chat));
+      const patch = { [`pins/${key}`]: on ? null : new Date().toISOString() };
+      if (on && chat.pinnedAt && idsEqual(chat.assigneeId, m.id)) patch.pinnedAt = null;
+      await saveChatPatch(chat.id, patch);
       renderList();
       if (state.selectedId === chat.id) renderThread();
     } catch (e) {
@@ -2047,13 +2148,143 @@
     if (chat?.id) togglePin(chat.id);
   });
 
+  function closeHandoff() {
+    els.handoff?.classList.add('hidden');
+  }
+
+  async function managerChoices(chat, type) {
+    let workers = [];
+    try {
+      workers = JSON.parse(localStorage.getItem('workers') || '[]');
+    } catch (_) {}
+    if (!workers.length && firebase?.database) {
+      const snap = await firebase.database().ref('workers').once('value');
+      workers = Object.values(snap.val() || {});
+    }
+    const mine = me();
+    const skip = new Set([managerKey(mine.id), managerKey(chat.assigneeId)]);
+    if (type !== 'transfer') {
+      Object.values(chat.mates || {}).forEach((mate) => skip.add(managerKey(mate?.id)));
+    }
+    return workers.filter((worker) => {
+      if (!worker || worker.active === false) return false;
+      const id = worker.id || worker.username;
+      return id && !skip.has(managerKey(id));
+    });
+  }
+
+  async function openHandoff(type) {
+    const chat = selectedChat();
+    if (!chat) return;
+    const people = await managerChoices(chat, type);
+    if (!people.length) {
+      toast('Нет менеджера, которому можно отправить', 'warning');
+      return;
+    }
+    state.handoffType = type;
+    state.managerChoices = people;
+    if (els.handoffTitle) {
+      els.handoffTitle.textContent = type === 'transfer' ? 'Передать диалог' : 'Пригласить менеджера';
+    }
+    if (els.handoffManager) {
+      els.handoffManager.innerHTML = people
+        .map((worker) => {
+          const id = worker.id || worker.username;
+          return `<option value="${escapeHtml(String(id))}">${escapeHtml(worker.name || worker.username || String(id))}</option>`;
+        })
+        .join('');
+    }
+    if (els.handoffComment) els.handoffComment.value = '';
+    els.handoff?.classList.remove('hidden');
+    els.handoffComment?.focus();
+  }
+
+  async function acceptHandoff(chat, handoff) {
+    const m = me();
+    const key = managerKey(m.id);
+    const now = new Date().toISOString();
+    const patch = {
+      [`handoffs/${key}`]: null,
+      updatedAt: now
+    };
+    if (handoff.type === 'transfer') {
+      patch.status = 'assigned';
+      patch.assigneeId = m.id;
+      patch.assigneeName = m.name || m.id;
+      patch.claimedAt = now;
+      patch.pinnedAt = null;
+      patch.pins = null;
+    } else {
+      patch[`mates/${key}`] = { id: m.id, name: m.name || m.id, joinedAt: now };
+    }
+    await saveChatPatch(chat.id, patch);
+    state.tab = 'mine';
+    els.tabs?.querySelectorAll('[data-tab]').forEach((button) =>
+      button.classList.toggle('active', button.dataset.tab === 'mine')
+    );
+    renderList();
+    renderThread();
+  }
+
+  els.btnInvite?.addEventListener('click', () => openHandoff('invite'));
+  els.btnTransfer?.addEventListener('click', () => openHandoff('transfer'));
+  els.handoffCancel?.addEventListener('click', closeHandoff);
+  document.getElementById('inboxHandoffCancel')?.addEventListener('click', closeHandoff);
+  els.handoffForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const chat = selectedChat();
+      const m = me();
+      const picked = (state.managerChoices || []).find((worker) =>
+        idsEqual(worker.id || worker.username, els.handoffManager?.value)
+      );
+      if (!chat?.id || !picked) throw new Error('Выбери менеджера');
+      const toId = picked.id || picked.username;
+      const now = new Date().toISOString();
+      await saveChatPatch(chat.id, {
+        updatedAt: now,
+        [`handoffs/${managerKey(toId)}`]: {
+          type: state.handoffType === 'transfer' ? 'transfer' : 'invite',
+          fromId: m.id,
+          fromName: m.name || m.id,
+          toId,
+          toName: picked.name || picked.username || String(toId),
+          comment: String(els.handoffComment?.value || '').trim(),
+          createdAt: now
+        }
+      });
+      closeHandoff();
+      renderList();
+      renderThread();
+    } catch (error) {
+      toast(error.message || 'Не удалось отправить', 'error');
+    }
+  });
+
+  els.btnDecline?.addEventListener('click', async () => {
+    try {
+      const chat = selectedChat();
+      if (!chat?.id || !myHandoff(chat)) return;
+      await saveChatPatch(chat.id, { [`handoffs/${managerKey(me().id)}`]: null });
+      renderList();
+      renderThread();
+    } catch (error) {
+      toast(error.message || 'Не удалось отклонить', 'error');
+    }
+  });
+
   els.btnClaim?.addEventListener('click', async () => {
     try {
       els.btnClaim.disabled = true;
       const chat = selectedChat();
       const m = me();
       if (!chat?.id) throw new Error('Диалог не выбран');
-      if (chat.status === 'assigned' && chat.assigneeId && chat.assigneeId !== m.id) {
+      const pending = myHandoff(chat);
+      if (pending) {
+        await acceptHandoff(chat, pending);
+        return;
+      }
+      if (chat.status === 'assigned' && chat.assigneeId && !idsEqual(chat.assigneeId, m.id)) {
         throw new Error(`Уже принял: ${chat.assigneeName || chat.assigneeId}`);
       }
       const fromArchive = chat.status === 'closed';
@@ -2067,7 +2298,10 @@
         closedAt: null,
         closedBy: null,
         closedByName: null,
-        pinnedAt: null
+        pinnedAt: null,
+        pins: null,
+        mates: null,
+        handoffs: null
       });
       state.tab = 'mine';
       els.tabs.querySelectorAll('[data-tab]').forEach((b) =>
@@ -2097,6 +2331,9 @@
         assigneeName: null,
         claimedAt: null,
         pinnedAt: null,
+        pins: null,
+        mates: null,
+        handoffs: null,
         updatedAt: now
       });
       state.tab = 'incoming';
@@ -2134,6 +2371,9 @@
         closedBy: m.id,
         closedByName: m.name || m.id,
         pinnedAt: null,
+        pins: null,
+        mates: null,
+        handoffs: null,
         updatedAt: now,
         unread: 0
       });

@@ -99,6 +99,10 @@ async function upsertIncomingMessage({
     chatPatch.closedAt = null;
     chatPatch.closedBy = null;
     chatPatch.claimedAt = null;
+    chatPatch.pinnedAt = null;
+    chatPatch.pins = null;
+    chatPatch.mates = null;
+    chatPatch.handoffs = null;
   }
   // Keep assignment if still assigned and message is outbound echo
   if (assigned && !wasClosed) {

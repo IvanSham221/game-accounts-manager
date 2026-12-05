@@ -389,9 +389,14 @@ window.onclick = function(event) {
 
 // Функция для обновления бейджа с уведомлениями
 function inboxPeopleWriting(chats) {
+    const actor = (typeof security !== 'undefined' && security.getCurrentUser && security.getCurrentUser()) || null;
+    const myId = String(actor?.id || actor?.username || '');
     return chats.filter((chat) => {
         if (!chat || chat.status === 'closed') return false;
         if (chat.status === 'open') return true;
+        if (myId && chat.handoffs && Object.values(chat.handoffs).some((item) => item && String(item.toId) === myId)) {
+            return true;
+        }
         return Number(chat.unread) > 0;
     });
 }

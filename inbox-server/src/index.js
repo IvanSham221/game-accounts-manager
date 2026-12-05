@@ -23,6 +23,21 @@ function requireApiKey(req, res, next) {
   return next();
 }
 
+function managerInChat(chat, manager) {
+  if (!chat || !manager?.id) return false;
+  if (String(chat.assigneeId || '') === String(manager.id)) return true;
+  const mates = chat.mates && typeof chat.mates === 'object' ? Object.values(chat.mates) : [];
+  return mates.some((mate) => mate && String(mate.id) === String(manager.id));
+}
+
+function assertCanReply(chat, manager) {
+  if (manager.role === 'admin') return;
+  if (chat.status === 'assigned' && managerInChat(chat, manager)) return;
+  const err = new Error('Сначала примите диалог в «Мои»');
+  err.status = 403;
+  throw err;
+}
+
 function managerFromBody(body = {}) {
   return {
     id: String(body.managerId || '').trim(),
@@ -259,10 +274,10 @@ app.post(`${BASE}/api/inbox/reply-image`, requireApiKey, async (req, res) => {
     }
     const existing = await chats.getChat(chatId);
     if (!existing) return res.status(404).json({ ok: false, message: 'Чат не найден' });
-    if (existing.status !== 'assigned' || existing.assigneeId !== manager.id) {
-      if (manager.role !== 'admin') {
-        return res.status(403).json({ ok: false, message: 'Сначала примите диалог в «Мои»' });
-      }
+    try {
+      assertCanReply(existing, manager);
+    } catch (error) {
+      return res.status(error.status || 403).json({ ok: false, message: error.message });
     }
 
     let textError = '';
@@ -310,10 +325,10 @@ app.post(`${BASE}/api/inbox/reply`, requireApiKey, async (req, res) => {
     }
     const existing = await chats.getChat(chatId);
     if (!existing) return res.status(404).json({ ok: false, message: 'Чат не найден' });
-    if (existing.status !== 'assigned' || existing.assigneeId !== manager.id) {
-      if (manager.role !== 'admin') {
-        return res.status(403).json({ ok: false, message: 'Сначала примите диалог в «Мои»' });
-      }
+    try {
+      assertCanReply(existing, manager);
+    } catch (error) {
+      return res.status(error.status || 403).json({ ok: false, message: error.message });
     }
     let messageId = `out_${Date.now()}`;
     if (existing.channel === 'telegram') {
