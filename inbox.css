@@ -741,18 +741,10 @@ body.dark-theme .inbox-thread-head {
 }
 
 .inbox-msg-card {
-  border-left: 3px solid transparent;
-  border-image: linear-gradient(180deg, var(--ib-accent), var(--ib-accent-2)) 1;
-  padding: 2px 0 2px 12px;
   min-width: 0;
 }
 
-.inbox-msg.out .inbox-msg-card {
-  border-image: linear-gradient(180deg, #818cf8, #6366f1) 1;
-}
-
 .inbox-msg.note .inbox-msg-card {
-  border-image: none;
   border-left: 3px solid var(--ib-warn);
   background: var(--ib-warn-soft);
   border-radius: 0 14px 14px 0;
@@ -1890,10 +1882,6 @@ body.dark-theme .inbox-thread-head {
   height: 26px;
   border-radius: 8px;
   font-size: 0.62rem;
-}
-
-.inbox-msg-card {
-  padding: 0 0 0 8px;
 }
 
 .inbox-msg-head {
