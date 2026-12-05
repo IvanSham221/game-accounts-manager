@@ -1,0 +1,10 @@
+---
+description: Publish finished CRM work to GitHub main without asking
+alwaysApply: true
+---
+
+# Публикация CRM
+
+Когда правка CRM готова, сразу коммить и пушь в `main`. Не спрашивай, выкладывать ли.
+
+Не включай `inbox-server/scripts/`. Не меняй git config. Не делай amend. Секреты, пароли и токены в коммит не клади.
