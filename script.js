@@ -389,17 +389,17 @@ window.onclick = function(event) {
 
 // Функция для обновления бейджа с уведомлениями
 function paintMenuBadge(count) {
-    const badge = document.getElementById('menuBadge');
-    if (!badge) return;
     const total = Number(count) || 0;
-    if (total > 0) {
-        badge.textContent = total > 99 ? '99+' : String(total);
-        badge.style.display = 'flex';
-        badge.style.animation = 'pulse 2s infinite';
-    } else {
-        badge.style.display = 'none';
-        badge.style.animation = '';
-    }
+    const text = total > 99 ? '99+' : String(total);
+    document.querySelectorAll('#menuBadge, #inboxMenuBadge').forEach((badge) => {
+        if (total > 0) {
+            badge.textContent = text;
+            badge.style.display = 'flex';
+        } else {
+            badge.textContent = '';
+            badge.style.display = 'none';
+        }
+    });
 }
 
 function inboxAlertPreview(chat) {

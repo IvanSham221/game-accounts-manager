@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Чаты - Менеджер игровых аккаунтов</title>
-  <link rel="stylesheet" href="style.css?v=20261130pay" />
-  <link rel="stylesheet" href="inbox.css?v=20261205chat" />
+  <link rel="stylesheet" href="style.css?v=20261205badge" />
+  <link rel="stylesheet" href="inbox.css?v=20261205badge" />
 </head>
 <body class="inbox-body">
   <div id="mobileMenu" class="mobile-menu">
@@ -38,7 +38,10 @@
     <aside class="inbox-col inbox-col-list">
       <div class="inbox-col-head">
         <div class="inbox-col-title-row">
-          <button type="button" class="inbox-menu-btn" id="inboxMenuBtn" onclick="toggleMobileMenu()" aria-label="Меню">☰</button>
+          <button type="button" class="inbox-menu-btn" id="inboxMenuBtn" onclick="toggleMobileMenu()" aria-label="Меню">
+            ☰
+            <span class="inbox-menu-badge" id="inboxMenuBadge"></span>
+          </button>
           <h1>Диалоги</h1>
         </div>
         <div class="inbox-tabs" id="inboxTabs" role="tablist">
@@ -188,7 +191,7 @@
   <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
   <script src="firebase.js?v=20261108gamepanel"></script>
   <script src="security.js"></script>
-  <script src="script.js?v=20261205chat"></script>
+  <script src="script.js?v=20261205badge"></script>
   <script src="payments.js?v=20261130hold"></script>
   <script src="inbox.js?v=20261205claim"></script>
 </body>

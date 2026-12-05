@@ -163,6 +163,7 @@ body.dark-theme .inbox-col-head {
 
 .inbox-menu-btn {
   display: inline-grid !important;
+  position: relative;
   width: 38px;
   height: 38px;
   border: 1px solid var(--ib-border);
@@ -174,6 +175,26 @@ body.dark-theme .inbox-col-head {
   place-items: center;
   flex: 0 0 auto;
   transition: transform 0.2s var(--ib-ease), background 0.2s var(--ib-ease), box-shadow 0.2s var(--ib-ease);
+}
+
+.inbox-menu-badge {
+  display: none;
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: #e11d48;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  align-items: center;
+  justify-content: center;
+  z-index: 2;
 }
 
 .inbox-menu-btn:hover {

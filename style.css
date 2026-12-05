@@ -3086,7 +3086,7 @@ body.dark-theme .autocomplete-item:hover {
     transition: transform 0.25s var(--ease), box-shadow 0.25s var(--ease);
     box-shadow: 0 10px 24px rgba(37, 99, 235, 0.32);
     position: relative;
-    overflow: hidden;
+    overflow: visible;
 }
 
 /* Эффект волн при клике */
