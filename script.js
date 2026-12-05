@@ -389,12 +389,7 @@ window.onclick = function(event) {
 
 // Функция для обновления бейджа с уведомлениями
 function inboxPeopleWriting(chats) {
-    const cutoff = Date.now() - 48 * 60 * 60 * 1000;
-    return chats.filter((chat) => {
-        if (Number(chat?.unread) <= 0) return false;
-        const at = Date.parse(chat?.updatedAt || '');
-        return Number.isFinite(at) && at >= cutoff;
-    });
+    return chats.filter((chat) => chat && chat.status === 'open');
 }
 
 function paintMenuBadge(count) {

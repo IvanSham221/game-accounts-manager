@@ -3233,7 +3233,7 @@ body.dark-theme .autocomplete-item:hover {
     align-items: center;
     justify-content: center;
     box-shadow: 0 3px 10px rgba(247, 37, 133, 0.4);
-    z-index: 3;
+    z-index: 5;
     animation: pulse 2s infinite;
 }
 
