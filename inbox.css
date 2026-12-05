@@ -671,7 +671,10 @@ body.dark-theme .inbox-thread-head {
   gap: 10px;
   max-width: min(760px, 100%);
   align-self: stretch;
-  animation: inboxMsgIn 0.28s var(--ib-ease);
+}
+
+.inbox-messages.is-enter {
+  animation: inboxMsgIn 0.22s var(--ib-ease);
 }
 
 @keyframes inboxMsgIn {
@@ -1723,6 +1726,7 @@ body.dark-theme .inbox-thread-head {
 
 @media (prefers-reduced-motion: reduce) {
   .inbox-placeholder-icon,
+  .inbox-messages,
   .inbox-msg,
   .inbox-item,
   .inbox-claim-btn,

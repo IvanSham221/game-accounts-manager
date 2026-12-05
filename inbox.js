@@ -1471,7 +1471,14 @@
       els.messages.scrollHeight - els.messages.scrollTop - els.messages.clientHeight < 120;
 
     if (els.messages) {
+      const enter = state.animateNextThread === chat.id && timeline.length > 0;
+      els.messages.classList.remove('is-enter');
       els.messages.innerHTML = renderMessagesHtml(timeline, chat);
+      if (enter) {
+        void els.messages.offsetWidth;
+        els.messages.classList.add('is-enter');
+        state.animateNextThread = '';
+      }
       if (nearBottom || !els.messages.dataset.ready) {
         els.messages.scrollTop = els.messages.scrollHeight;
         els.messages.dataset.ready = '1';
@@ -1482,6 +1489,7 @@
   function selectChat(id) {
     state.selectedId = id;
     state.timelineSig = '';
+    state.animateNextThread = id;
     state.selectedGame = null;
     state.accountHits = [];
     state.gameHits = [];
