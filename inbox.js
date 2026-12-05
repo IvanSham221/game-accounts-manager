@@ -2018,7 +2018,7 @@
       );
       renderList();
       renderThread();
-      toast(fromArchive ? 'Вернули в «Мои»' : 'Диалог принят', 'success');
+      if (fromArchive) toast('Вернули в «Мои»', 'success');
     } catch (e) {
       toast(e.message, 'error');
     } finally {
@@ -2078,7 +2078,6 @@
         updatedAt: now,
         unread: 0
       });
-      toast('Диалог завершён', 'success');
       if (nextId) selectChat(nextId);
       else closeChatPane();
     } catch (e) {
