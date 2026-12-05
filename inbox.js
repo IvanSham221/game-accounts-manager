@@ -1352,7 +1352,9 @@
           : chatChannelHint();
     }
     if (els.btnComposeSend) {
-      els.btnComposeSend.textContent = mode === 'note' ? 'Комментарий' : 'Отправить';
+      const label = mode === 'note' ? 'Комментарий' : 'Отправить';
+      els.btnComposeSend.title = label;
+      els.btnComposeSend.setAttribute('aria-label', label);
     }
   }
 

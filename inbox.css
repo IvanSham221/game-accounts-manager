@@ -1265,28 +1265,43 @@ body.dark-theme .inbox-chip-btn.is-on {
 }
 
 .inbox-send {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
   border: 0;
-  border-radius: 11px;
-  padding: 9px 15px;
-  font: inherit;
-  font-size: 0.84rem;
-  font-weight: 800;
+  border-radius: 8px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: var(--ib-accent);
   cursor: pointer;
-  background: linear-gradient(135deg, var(--ib-accent), var(--ib-accent-2));
-  color: #fff;
-  box-shadow: 0 8px 18px rgba(37, 99, 235, 0.25);
-  transition: transform 0.2s var(--ib-ease), filter 0.2s var(--ib-ease);
+}
+
+.inbox-send svg {
+  transform: rotate(-16deg);
+  transform-origin: 45% 55%;
+  transition: transform 0.18s var(--ib-ease);
 }
 
 .inbox-send:hover {
-  transform: translateY(-1px);
-  filter: brightness(1.05);
+  background: var(--ib-accent-soft);
+}
+
+.inbox-send:hover svg {
+  transform: translate(1px, -1px) rotate(-16deg);
+}
+
+.inbox-send:disabled {
+  opacity: 0.45;
+  cursor: wait;
 }
 
 .inbox-composer.mode-note .inbox-send {
-  background: linear-gradient(135deg, #f59e0b, #d97706);
-  color: #111;
-  box-shadow: 0 8px 18px rgba(217, 119, 6, 0.25);
+  color: #d97706;
+  background: transparent;
+  box-shadow: none;
 }
 
 /* ---- Info column ---- */
@@ -2154,8 +2169,7 @@ body.dark-theme .inbox-chip-btn.is-on {
   line-height: 1.35;
 }
 
-.inbox-attach:not(.inbox-tool),
-.inbox-send {
+.inbox-attach:not(.inbox-tool) {
   padding: 6px 10px;
   font-size: 0.74rem;
 }
