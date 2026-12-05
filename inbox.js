@@ -1904,7 +1904,6 @@
         bumpSnippet(text);
         state.timelineSig = '';
         renderThread();
-        toast('Отправлено', 'success');
       }
       if (els.composeText && state.composeMode !== 'note') {
         els.composeText.value = '';
