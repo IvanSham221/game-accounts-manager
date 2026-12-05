@@ -29,7 +29,9 @@
     localSnippets: {},
     suggestHits: [],
     suggestIndex: -1,
-    unsubSnippets: null
+    unsubSnippets: null,
+    mediaTried: {},
+    composeImage: null
   };
 
   const els = {
@@ -48,6 +50,9 @@
     composeText: document.getElementById('inboxComposeText'),
     composeHint: document.getElementById('inboxComposeHint'),
     btnComposeSend: document.getElementById('inboxComposeSend'),
+    attach: document.getElementById('inboxAttach'),
+    photoInput: document.getElementById('inboxPhoto'),
+    photoPreview: document.getElementById('inboxPhotoPreview'),
     suggest: document.getElementById('inboxSuggest'),
     claimBar: document.getElementById('inboxClaimBar'),
     claimHint: document.getElementById('inboxClaimHint'),
@@ -270,10 +275,21 @@
     return state.selectedId ? state.chats[state.selectedId] : null;
   }
 
+  function channelName(chat) {
+    return chat?.channel === 'telegram' ? 'Telegram' : 'Авито';
+  }
+
+  function chatChannelHint() {
+    const chat = selectedChat();
+    return chat?.channel === 'telegram' ? 'Уйдёт клиенту в Telegram' : 'Уйдёт клиенту в Авито';
+  }
+
   function messengerUrl(chat) {
-    return chat?.id
-      ? `https://www.avito.ru/profile/messenger/channel/${encodeURIComponent(chat.id)}`
-      : '';
+    if (!chat?.id) return '';
+    if (chat.channel === 'telegram') {
+      return chat.buyerUsername ? `https://t.me/${chat.buyerUsername}` : '';
+    }
+    return `https://www.avito.ru/profile/messenger/channel/${encodeURIComponent(chat.id)}`;
   }
 
   function chatDeepLink(chatId) {
@@ -342,6 +358,7 @@
   function previewText(c) {
     const raw = String(c.lastMessage || '').trim();
     if (!raw) return c.status === 'open' ? 'Новое обращение' : 'Нет сообщений';
+    if (raw === '[сообщение без текста]') return c.lastDirection === 'out' ? 'Вы: вложение' : 'Вложение';
     if (c.lastDirection === 'out') return `Вы: ${raw}`;
     return raw;
   }
@@ -401,7 +418,7 @@
     const buyer = chat.buyerName || 'Покупатель';
     if (els.infoAvatar) els.infoAvatar.textContent = initials(buyer);
     if (els.infoName) els.infoName.textContent = buyer;
-    if (els.infoChannel) els.infoChannel.textContent = 'Авито';
+    if (els.infoChannel) els.infoChannel.textContent = channelName(chat);
     if (els.infoAssignee) {
       els.infoAssignee.textContent =
         chat.status === 'assigned'
@@ -417,7 +434,7 @@
       els.infoStatus.innerHTML = `<span class="inbox-tag ${st.cls}">${escapeHtml(st.text)}</span>`;
     }
 
-    const title = chat.itemTitle || 'Объявление Авито';
+    const title = chat.itemTitle || (chat.channel === 'telegram' ? 'Telegram' : 'Объявление Авито');
     if (els.infoTitle) els.infoTitle.textContent = title;
     if (els.infoItem) {
       if (chat.itemUrl) {
@@ -442,6 +459,7 @@
     if (els.infoMessenger) {
       if (mUrl) {
         els.infoMessenger.href = mUrl;
+        els.infoMessenger.textContent = chat.channel === 'telegram' ? 'Открыть в Telegram' : 'Открыть в Авито';
         els.infoMessenger.classList.remove('hidden');
       } else {
         els.infoMessenger.classList.add('hidden');
@@ -602,17 +620,34 @@
     const bits = [];
     for (let i = 1; i <= count; i++) {
       const saleInfo = getSlotSaleInfo(account.id, positionType, i);
+      const hold =
+        !saleInfo && typeof getPositionHold === 'function'
+          ? getPositionHold(account.id, positionType, i)
+          : null;
       const sold = !!saleInfo;
+      const held = !!hold;
       const dateStr = sold ? formatCompactSaleDate(saleInfo) : '';
+      const holdText = held && typeof holdLabel === 'function' ? holdLabel(hold) : held ? 'ждёт' : '';
       const tip = sold
         ? `Продано${dateStr ? `: ${dateStr}` : ''}${
             saleInfo?.soldByName ? ` · ${saleInfo.soldByName}` : ''
           }`
-        : 'Продать и отправить клиенту';
+        : held
+          ? `Ждёт оплату · ${holdText}`
+          : 'Продать и отправить клиенту';
+      const action = sold ? 'view' : held ? 'hold' : 'sell';
+      const holdMark =
+        held && hold.expiresAt
+          ? `<span class="inbox-mini-slot-date is-hold" data-hold-until="${Number(
+              hold.expiresAt
+            )}" data-hold-who="${escapeHtml(
+              typeof holdOwner === 'function' ? holdOwner(hold) : ''
+            )}">${escapeHtml(holdText)}</span>`
+          : '';
       bits.push(
         `<span class="inbox-mini-slot-wrap">
-          <button type="button" class="inbox-mini-slot ${sold ? 'sold' : 'free'}"
-            data-slot-action="${sold ? 'view' : 'sell'}"
+          <button type="button" class="inbox-mini-slot ${sold ? 'sold' : held ? 'held' : 'free'}"
+            data-slot-action="${action}"
             data-account-id="${escapeHtml(String(account.id))}"
             data-pos-type="${escapeHtml(positionType)}"
             data-pos-index="${i}"
@@ -620,6 +655,7 @@
             ${i}<small>${label}</small>
           </button>
           ${dateStr ? `<span class="inbox-mini-slot-date">${escapeHtml(dateStr)}</span>` : ''}
+          ${holdMark}
         </span>`
       );
     }
@@ -868,6 +904,7 @@
         await window.loadSalesOnDemand(game.id);
       }
       const hits = accountsList().filter((a) => idsEqual(a.gameId, game.id));
+      if (typeof compareAccountSeats === 'function') hits.sort(compareAccountSeats);
       state.accountHits = hits;
       renderMiniResults(hits);
     } catch (e) {
@@ -884,8 +921,12 @@
     } catch (_) {}
   }
 
-  async function linkAccountToChat(accountId) {
-    const chat = selectedChat();
+  async function linkAccountToChat(accountId, chatId) {
+    let chat = chatId ? state.chats[chatId] : selectedChat();
+    if (chatId && !state.chats[chatId] && firebase?.database) {
+      const snap = await firebase.database().ref(`inboxChats/${chatId}`).once('value');
+      chat = snap.val() || { id: chatId };
+    }
     if (!chat?.id || !firebase?.database) return;
     await ensureAccountsLoaded();
     const acc = findAccountById(accountId);
@@ -957,24 +998,22 @@
         ? getPositionName(positionType)
         : positionType;
     const chatLink = chatDeepLink(state.selectedId);
+    const channel = chat?.channel === 'telegram' ? 'telegram' : 'avito';
     window.inboxSaleContext = {
       chatId: state.selectedId,
       autoSend: true,
       linkAccount: true,
-      chatLink
+      chatLink,
+      marketplaceLock: channel
     };
     openSaleModal(accountId, positionType, positionName, positionIndex);
     setTimeout(() => {
-      const sel = document.getElementById('saleMarketplace');
-      if (sel) {
-        sel.value = 'avito';
-        if (typeof updateCommission === 'function') updateCommission();
-      }
       const notes = document.getElementById('saleNotes');
       if (notes && chatLink) {
         notes.value = chatLink;
         notes.placeholder = 'Ссылка на чат подставится сама';
       }
+      if (typeof syncSalePaymentMethod === 'function') syncSalePaymentMethod();
     }, 30);
   }
 
@@ -983,6 +1022,15 @@
     const positionType = btn.dataset.posType;
     const positionIndex = Number(btn.dataset.posIndex);
     if (!accountId || !positionType || !positionIndex) return;
+    if (btn.dataset.slotAction === 'hold') {
+      const hold =
+        typeof getPositionHold === 'function'
+          ? getPositionHold(accountId, positionType, positionIndex)
+          : null;
+      if (hold && typeof window.openPaymentHold === 'function') window.openPaymentHold(hold);
+      else toast('Слот ждёт оплату', 'info');
+      return;
+    }
     if (btn.dataset.slotAction === 'view') {
       if (typeof handlePositionClick === 'function') {
         const name =
@@ -1008,7 +1056,9 @@
     }
     if (els.composeHint) {
       els.composeHint.textContent =
-        mode === 'note' ? 'Только для менеджеров' : 'Уйдёт клиенту в Авито';
+        mode === 'note'
+          ? 'Только для менеджеров'
+          : chatChannelHint();
     }
     if (els.btnComposeSend) {
       els.btnComposeSend.textContent = mode === 'note' ? 'Комментарий' : 'Отправить';
@@ -1048,7 +1098,11 @@
         createdAt: msg.createdAt || '',
         direction,
         text: msg.text || '',
-        author
+        author,
+        mediaKind: msg.mediaKind || '',
+        mediaUrl: msg.mediaUrl || '',
+        voiceId: msg.voiceId || '',
+        mediaFileId: msg.mediaFileId || ''
       };
     });
     const notes = Object.values(state.notes || {}).map((note) => ({
@@ -1060,6 +1114,41 @@
     return [...msgs, ...notes].sort((a, b) =>
       String(a.createdAt || '').localeCompare(String(b.createdAt || ''))
     );
+  }
+
+  function mediaSrc(item) {
+    if (item.voiceId && INBOX_API && INBOX_KEY) {
+      return `${INBOX_API.replace(/\/$/, '')}/api/inbox/avito-voice?voiceId=${encodeURIComponent(
+        item.voiceId
+      )}&key=${encodeURIComponent(INBOX_KEY)}`;
+    }
+    if (item.mediaFileId && INBOX_API && INBOX_KEY) {
+      return `${INBOX_API.replace(/\/$/, '')}/api/inbox/tg-file?fileId=${encodeURIComponent(
+        item.mediaFileId
+      )}&key=${encodeURIComponent(INBOX_KEY)}`;
+    }
+    return item.mediaUrl || '';
+  }
+
+  function messageBodyHtml(item) {
+    const text = String(item.text || '').trim();
+    const placeholder = !text || text === '[сообщение без текста]';
+    const src = mediaSrc(item);
+    let html = '';
+    if (item.mediaKind === 'image' && src) {
+      html += `<a href="${escapeHtml(src)}" target="_blank" rel="noopener"><img class="inbox-msg-photo" src="${escapeHtml(
+        src
+      )}" alt="Фото" /></a>`;
+    } else if (item.mediaKind === 'voice' && src) {
+      html += `<audio class="inbox-msg-voice" controls preload="none" src="${escapeHtml(src)}"></audio>`;
+    } else if (item.mediaKind === 'image') {
+      html += `<div class="inbox-msg-text">Фото</div>`;
+    } else if (item.mediaKind === 'voice') {
+      html += `<div class="inbox-msg-text">Голосовое сообщение</div>`;
+    }
+    if (!placeholder) html += `<div class="inbox-msg-text">${escapeHtml(text)}</div>`;
+    if (!html) html = `<div class="inbox-msg-text">${escapeHtml(text || '[сообщение без текста]')}</div>`;
+    return html;
   }
 
   function renderMessagesHtml(timeline) {
@@ -1095,7 +1184,7 @@
               <strong>${escapeHtml(item.author)}</strong>
               <time>${escapeHtml(formatClock(item.createdAt))}</time>
             </div>
-            <div class="inbox-msg-text">${escapeHtml(item.text)}</div>
+            ${messageBodyHtml(item)}
           </div>
         </div>`;
       })
@@ -1124,7 +1213,7 @@
     const canClaim = isOpen || isClosed;
     const buyerName = chat.buyerName || 'Покупатель';
     const mUrl = messengerUrl(chat);
-    const channelBits = ['Авито'];
+    const channelBits = [channelName(chat)];
     if (chat.itemTitle) channelBits.push(chat.itemTitle);
     if (chat.itemPrice) channelBits.push(chat.itemPrice);
 
@@ -1178,7 +1267,9 @@
 
     const timeline = buildTimeline(chat);
     const signature = timeline.length
-      ? `${timeline.length}|${timeline.reduce((sum, item) => sum + String(item.text || '').length, 0)}|${timeline[timeline.length - 1].createdAt}|${timeline[timeline.length - 1].text}`
+      ? `${timeline.length}|${timeline
+          .map((item) => `${item.text || ''}|${item.mediaKind || ''}|${item.voiceId || ''}|${item.mediaUrl || ''}|${item.mediaFileId || ''}`)
+          .join('~')}`
       : '0';
     if (state.timelineSig === signature && state.timelineChatId === chat.id) return;
     state.timelineSig = signature;
@@ -1238,6 +1329,20 @@
     renderThread();
   }
 
+  async function refreshChatMedia(chatId) {
+    const chat = state.chats[chatId];
+    if (!chatId || !chat || chat.channel === 'telegram' || state.mediaTried[chatId]) return;
+    const needs = Object.values(state.messages || {}).some((msg) => {
+      const text = String(msg?.text || '');
+      return text === '[сообщение без текста]' || msg?.mediaKind === 'voice' || msg?.mediaKind === 'image';
+    });
+    if (!needs) return;
+    state.mediaTried[chatId] = true;
+    try {
+      await api('/api/inbox/refresh-media', { chatId });
+    } catch (_) {}
+  }
+
   function listenMessages(chatId) {
     if (state.unsubMessages) {
       try {
@@ -1250,8 +1355,8 @@
     const ref = firebase.database().ref(`inboxMessages/${chatId}`).orderByKey().limitToLast(200);
     const handler = (snap) => {
       state.messages = snap.val() || {};
-      harvestOutboundSnippets(state.messages);
       renderThread();
+      refreshChatMedia(chatId);
     };
     ref.on('value', handler);
     state.unsubMessages = () => ref.off('value', handler);
@@ -1300,7 +1405,7 @@
   }
 
   function snippetKey(text) {
-    const norm = normalizeSnippet(text);
+    const norm = normalizeSnippet(text).toLowerCase();
     let h = 2166136261;
     for (let i = 0; i < norm.length; i++) {
       h ^= norm.charCodeAt(i);
@@ -1309,33 +1414,61 @@
     return `s_${(h >>> 0).toString(36)}_${norm.length}`;
   }
 
+  function rememberSnippet(map, text, add) {
+    const norm = normalizeSnippet(text);
+    if (norm.length < 2 || norm.length > 220) return;
+    if (/логин psn|пароль psn|код аутентификации|инструкция по активации/i.test(norm)) return;
+    if (norm === '[сообщение без текста]') return;
+    const key = snippetKey(norm);
+    const prev = map[key];
+    const count = (Number(prev?.count) || 0) + add;
+    map[key] = { text: preferPhraseText(prev?.text, norm), count };
+  }
+
+  function preferPhraseText(current, next) {
+    if (!current) return next;
+    if (!next) return current;
+    const cap = (value) => /^[A-ZА-ЯЁ]/.test(value);
+    if (cap(next) && !cap(current)) return next;
+    return current.length >= next.length ? current : next;
+  }
+
   function allSnippets() {
     const map = {};
-    Object.values(state.localSnippets || {}).forEach((s) => {
-      if (!s?.text) return;
-      map[snippetKey(s.text)] = { text: s.text, count: Number(s.count) || 1 };
-    });
-    Object.entries(state.snippets || {}).forEach(([key, s]) => {
-      if (!s?.text) return;
+    const put = (text, count) => {
+      const norm = normalizeSnippet(text);
+      if (!norm) return;
+      const key = snippetKey(norm);
+      const prev = map[key];
       map[key] = {
-        text: s.text,
-        count: Math.max(Number(s.count) || 1, map[key]?.count || 0)
+        text: preferPhraseText(prev?.text, norm),
+        count: Math.max(Number(prev?.count) || 0, Number(count) || 0)
       };
+    };
+    Object.values(state.localSnippets || {}).forEach((s) => {
+      if (s?.text) put(s.text, s.count);
+    });
+    Object.values(state.snippets || {}).forEach((s) => {
+      if (s?.text) put(s.text, s.count);
     });
     return Object.values(map);
   }
 
   function harvestOutboundSnippets(messages) {
-    const map = {};
     Object.values(messages || {}).forEach((msg) => {
-      if (messageDirection(msg) !== 'out') return;
-      const text = normalizeSnippet(msg.text);
-      if (text.length < 2) return;
-      const key = snippetKey(text);
-      if (!map[key]) map[key] = { text, count: 0 };
-      map[key].count += 1;
+      if (messageDirection(msg) !== 'out' || msg.internal) return;
+      rememberSnippet(state.localSnippets, msg.text, 1);
     });
-    state.localSnippets = map;
+  }
+
+  async function harvestAllSnippets() {
+    if (state.snippetsReady || !firebase?.database) return;
+    state.snippetsReady = true;
+    try {
+      const all = (await firebase.database().ref('inboxMessages').once('value')).val() || {};
+      Object.values(all).forEach((msgs) => harvestOutboundSnippets(msgs));
+      updateSuggestFromInput();
+    } catch (_) {}
   }
 
   function listenSnippets() {
@@ -1381,18 +1514,16 @@
     const q = normalizeSnippet(query).toLowerCase();
     if (q.length < 2 || state.composeMode === 'note') return [];
     const starts = [];
-    const includes = [];
     allSnippets().forEach((s) => {
       const t = String(s.text || '');
       const low = t.toLowerCase();
       if (low === q) return;
       if (low.startsWith(q)) starts.push(s);
-      else if (low.includes(q)) includes.push(s);
     });
     const sortFn = (a, b) =>
       (Number(b.count) || 0) - (Number(a.count) || 0) ||
       String(a.text).length - String(b.text).length;
-    return [...starts.sort(sortFn), ...includes.sort(sortFn)].slice(0, 10);
+    return starts.sort(sortFn).slice(0, 5);
   }
 
   function hideSuggest() {
@@ -1445,14 +1576,83 @@
     els.composeText.setSelectionRange(len, len);
   }
 
+  function clearComposeImage() {
+    if (state.composeImage?.url) URL.revokeObjectURL(state.composeImage.url);
+    state.composeImage = null;
+    if (els.photoInput) els.photoInput.value = '';
+    renderComposeImage();
+  }
+
+  function renderComposeImage() {
+    if (!els.photoPreview) return;
+    const image = state.composeImage;
+    if (!image) {
+      els.photoPreview.classList.add('hidden');
+      els.photoPreview.innerHTML = '';
+      return;
+    }
+    els.photoPreview.classList.remove('hidden');
+    els.photoPreview.innerHTML = `<img src="${image.url}" alt="" /><button type="button" class="inbox-photo-remove" data-remove-photo>Убрать</button>`;
+  }
+
+  function setComposeImage(file) {
+    if (state.composeMode === 'note') {
+      toast('Фото уходит клиенту из вкладки «Чат»', 'warning');
+      return;
+    }
+    if (!file || !String(file.type || '').startsWith('image/')) {
+      toast('Нужен файл фото', 'warning');
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      toast('Фото больше 8 МБ', 'warning');
+      return;
+    }
+    clearComposeImage();
+    state.composeImage = { file, url: URL.createObjectURL(file) };
+    renderComposeImage();
+  }
+
+  function fileToBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '');
+      reader.onerror = () => reject(reader.error || new Error('Не прочитал фото'));
+      reader.readAsDataURL(file);
+    });
+  }
+
   async function composeSubmit() {
     const text = String(els.composeText?.value || '').trim();
-    if (!text) return;
+    const image = state.composeImage?.file || null;
+    if (!text && !image) return;
     hideSuggest();
     try {
       els.btnComposeSend.disabled = true;
       if (state.composeMode === 'note') {
+        if (image) {
+          toast('Фото уходит клиенту из вкладки «Чат»', 'warning');
+          return;
+        }
         await addInternalNote(text);
+      } else if (image) {
+        const m = me();
+        const imageBase64 = await fileToBase64(image);
+        const result = await api('/api/inbox/reply-image', {
+          chatId: state.selectedId,
+          text,
+          imageBase64,
+          mime: image.type || 'image/jpeg',
+          filename: image.name || 'photo.jpg',
+          managerId: m.id,
+          managerName: m.name,
+          managerRole: m.role
+        });
+        if (text) bumpSnippet(text);
+        clearComposeImage();
+        state.timelineSig = '';
+        renderThread();
+        toast(result.textError ? 'Фото ушло, подпись нет' : 'Фото отправлено', result.textError ? 'warning' : 'success');
       } else {
         const m = me();
         await api('/api/inbox/reply', {
@@ -1467,7 +1667,10 @@
         renderThread();
         toast('Отправлено', 'success');
       }
-      if (els.composeText) {
+      if (els.composeText && state.composeMode !== 'note') {
+        els.composeText.value = '';
+        autoGrowCompose();
+      } else if (els.composeText && !image) {
         els.composeText.value = '';
         autoGrowCompose();
       }
@@ -1754,6 +1957,22 @@
     els.composeText?.focus();
   });
   els.btnComposeSend?.addEventListener('click', composeSubmit);
+  els.attach?.addEventListener('click', () => els.photoInput?.click());
+  els.photoInput?.addEventListener('change', () => {
+    const file = els.photoInput.files?.[0];
+    if (file) setComposeImage(file);
+  });
+  els.photoPreview?.addEventListener('click', (e) => {
+    if (e.target.closest('[data-remove-photo]')) clearComposeImage();
+  });
+  els.composeText?.addEventListener('paste', (e) => {
+    const file = [...(e.clipboardData?.files || [])].find((item) =>
+      String(item.type || '').startsWith('image/')
+    );
+    if (!file) return;
+    e.preventDefault();
+    setComposeImage(file);
+  });
   els.composeText?.addEventListener('input', () => {
     autoGrowCompose();
     updateSuggestFromInput();
@@ -1820,6 +2039,12 @@
 
   window.inboxLinkAccount = linkAccountToChat;
 
+  window.inboxPaintHolds = function inboxPaintHolds() {
+    const chat = selectedChat();
+    if (!chat) return;
+    renderAccountPanel(chat);
+  };
+
   window.inboxRefreshAccountPanel = async function inboxRefreshAccountPanel() {
     const chat = selectedChat();
     if (!chat) return;
@@ -1841,6 +2066,7 @@
     state.pendingChatId = readChatIdFromUrl();
     listenChats();
     listenSnippets();
+    harvestAllSnippets();
     renderList();
     renderThread();
     autoGrowCompose();

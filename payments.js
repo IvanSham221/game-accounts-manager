@@ -83,10 +83,15 @@ function clientPayMessage(url) {
     ].join('\n');
 }
 
-function renderPayLinkSheet(url, description, price, marketplace, reserved) {
+function renderPayLinkSheet(url, description, price, marketplace, reserved, chatId) {
     const note = reserved
-        ? 'Текст уже в буфере, его можно сразу отправить клиенту. Слот жёлтый 30 минут.'
+        ? (chatId
+            ? 'Отправляю клиенту в чат. Слот жёлтый 30 минут.'
+            : 'Текст уже в буфере, его можно сразу отправить клиенту. Слот жёлтый 30 минут.')
         : 'Текст уже в буфере. Слот не зарезервировался — обнови страницу и проверь, не занят ли он.';
+    const sendButton = chatId
+        ? '<button type="button" id="plategaSendClient">Отправить</button>'
+        : '';
     return `
         <div class="pay-sheet">
             <div class="pay-sheet-kicker">Клиенту</div>
@@ -94,11 +99,51 @@ function renderPayLinkSheet(url, description, price, marketplace, reserved) {
             <div class="pay-sheet-meta">${escHtml(description)} · ${escHtml(marketLabel(marketplace))}</div>
             <div class="pay-sheet-link">
                 <textarea id="plategaLinkField" readonly rows="4">${escHtml(clientPayMessage(url))}</textarea>
-                <button type="button" id="plategaCopyAgain">Копировать</button>
+                <div class="pay-sheet-link-actions">
+                    ${sendButton}
+                    <button type="button" id="plategaCopyAgain">Копировать</button>
+                </div>
             </div>
             <p class="pay-sheet-note">${note}</p>
         </div>
     `;
+}
+
+async function sendPayLinkToChat(url, chatId) {
+    if (!chatId || typeof window.inboxReply !== 'function') {
+        throw new Error('Чат для отправки не открыт');
+    }
+    await window.inboxReply(clientPayMessage(url), chatId);
+}
+
+function wirePayLinkSheet(url, chatId, autoSend) {
+    const copyButton = document.getElementById('plategaCopyAgain');
+    if (copyButton) {
+        copyButton.onclick = async () => {
+            const ok = await copyPaymentLink(clientPayMessage(url));
+            copyButton.textContent = ok ? 'Скопировано' : 'Не вышло';
+            setTimeout(() => { copyButton.textContent = 'Копировать'; }, 1400);
+        };
+    }
+    const sendButton = document.getElementById('plategaSendClient');
+    const markSent = () => {
+        const note = document.querySelector('.pay-sheet-note');
+        if (note) note.textContent = 'Сообщение ушло клиенту. Слот жёлтый 30 минут.';
+        if (sendButton) sendButton.textContent = 'Отправлено';
+    };
+    const send = async () => {
+        if (sendButton) sendButton.disabled = true;
+        try {
+            await sendPayLinkToChat(url, chatId);
+            markSent();
+        } catch (error) {
+            showNotification(error.message || 'Не отправилось клиенту', 'error');
+        } finally {
+            if (sendButton) sendButton.disabled = false;
+        }
+    };
+    if (sendButton) sendButton.onclick = send;
+    if (autoSend && chatId) send();
 }
 
 async function copyPaymentLink(text) {
@@ -208,6 +253,11 @@ async function startPlategaSale(ctx) {
         saleId: '',
         dismissed: false
     };
+    const inbox = window.inboxSaleContext;
+    if (inbox?.chatId) {
+        hold.inboxChatId = String(inbox.chatId);
+        hold.inboxLinkAccount = true;
+    }
 
     let reserved = false;
     try {
@@ -231,15 +281,9 @@ async function startPlategaSale(ctx) {
     await copyPaymentLink(clientPayMessage(created.url));
     const box = document.getElementById('saleModalContent');
     if (box) {
-        box.innerHTML = renderPayLinkSheet(created.url, description, ctx.price, ctx.marketplace, reserved);
-        const copyButton = document.getElementById('plategaCopyAgain');
-        if (copyButton) {
-            copyButton.onclick = async () => {
-                const ok = await copyPaymentLink(clientPayMessage(created.url));
-                copyButton.textContent = ok ? 'Скопировано' : 'Не вышло';
-                setTimeout(() => { copyButton.textContent = 'Копировать'; }, 1400);
-            };
-        }
+        const chatId = hold.inboxChatId || '';
+        box.innerHTML = renderPayLinkSheet(created.url, description, ctx.price, ctx.marketplace, reserved, chatId);
+        wirePayLinkSheet(created.url, chatId, Boolean(chatId && reserved));
     }
     refreshOpenSearch();
 }
@@ -319,19 +363,16 @@ async function startPlategaCart(ctx) {
     await copyPaymentLink(clientPayMessage(created.url));
     const box = document.getElementById('saleModalContent');
     if (box) {
-        const note = reservedCount === items.length
-            ? 'Текст уже в буфере, его можно сразу отправить клиенту. Позиции жёлтые 30 минут.'
+        const chatId = window.inboxSaleContext?.chatId ? String(window.inboxSaleContext.chatId) : '';
+        const sheetNote = reservedCount === items.length
+            ? (chatId
+                ? 'Отправляю клиенту в чат. Позиции жёлтые 30 минут.'
+                : 'Текст уже в буфере, его можно сразу отправить клиенту. Позиции жёлтые 30 минут.')
             : 'Текст уже в буфере. Не все позиции зарезервировались — обнови страницу и проверь корзину.';
-        box.innerHTML = renderPayLinkSheet(created.url, description, total, ctx.marketplace, true)
-            .replace('Текст уже в буфере, его можно сразу отправить клиенту. Слот жёлтый 30 минут.', note);
-        const copyButton = document.getElementById('plategaCopyAgain');
-        if (copyButton) {
-            copyButton.onclick = async () => {
-                const ok = await copyPaymentLink(clientPayMessage(created.url));
-                copyButton.textContent = ok ? 'Скопировано' : 'Не вышло';
-                setTimeout(() => { copyButton.textContent = 'Копировать'; }, 1400);
-            };
-        }
+        box.innerHTML = renderPayLinkSheet(created.url, description, total, ctx.marketplace, true, chatId)
+            .replace('Отправляю клиенту в чат. Слот жёлтый 30 минут.', sheetNote)
+            .replace('Текст уже в буфере, его можно сразу отправить клиенту. Слот жёлтый 30 минут.', sheetNote);
+        wirePayLinkSheet(created.url, chatId, Boolean(chatId && reservedCount === items.length));
     }
     refreshOpenSearch();
     return true;
@@ -460,6 +501,7 @@ function refreshOpenSearch() {
     if (cached && typeof displaySearchResults === 'function') {
         displaySearchResults(cached.accounts, cached.title, { animate: false });
     }
+    if (typeof window.inboxPaintHolds === 'function') window.inboxPaintHolds();
 }
 
 function ensureToastStack() {
@@ -573,6 +615,13 @@ async function settlePaidHold(hold) {
         if (window.dataSync && window.dataSync.saveSale) await window.dataSync.saveSale(sale);
         else await saleRef.set(sale);
         if (typeof compactSalesAfterDelete === 'function') await compactSalesAfterDelete(sale);
+    }
+    if (saved.inboxChatId && !saved.inboxSentAt && typeof window.deliverPaidInboxSale === 'function') {
+        try {
+            await window.deliverPaidInboxSale(saved);
+        } catch (error) {
+            console.warn('Автоотправка после оплаты', error);
+        }
     }
     refreshOpenSearch();
 }

@@ -388,34 +388,34 @@ window.onclick = function(event) {
 }
 
 // Функция для обновления бейджа с уведомлениями
-function updateMenuBadge() {
+function paintMenuBadge(count) {
     const badge = document.getElementById('menuBadge');
     if (!badge) return;
-    
-    let notificationCount = 0;
-    
-    // Продажи за последние 24 часа
-    const yesterday = new Date();
-    yesterday.setDate(yesterday.getDate() - 1);
-    const recentSales = sales.filter(sale => 
-        new Date(sale.timestamp) > yesterday
-    );
-    notificationCount += recentSales.length;
-    
-    // 3. Можно добавить другие типы уведомлений
-    
-    // Обновляем бейдж
-    if (notificationCount > 0) {
-        badge.textContent = notificationCount > 9 ? '9+' : notificationCount;
+    const total = Number(count) || 0;
+    if (total > 0) {
+        badge.textContent = total > 99 ? '99+' : String(total);
         badge.style.display = 'flex';
-        
-        // Анимация пульсации для новых уведомлений
-        if (notificationCount > 0) {
-            badge.style.animation = 'pulse 2s infinite';
-        }
+        badge.style.animation = 'pulse 2s infinite';
     } else {
         badge.style.display = 'none';
+        badge.style.animation = '';
     }
+}
+
+function watchInboxMenuBadge() {
+    if (window.__inboxBadgeWatch || !window.firebase?.database) return;
+    window.__inboxBadgeWatch = true;
+    firebase.database().ref('inboxChats').on('value', (snapshot) => {
+        const chats = snapshot.val() || {};
+        const waiting = Object.values(chats).filter((chat) => Number(chat?.unread) > 0).length;
+        window.__inboxUnreadChats = waiting;
+        paintMenuBadge(waiting);
+    });
+}
+
+function updateMenuBadge() {
+    watchInboxMenuBadge();
+    paintMenuBadge(window.__inboxUnreadChats || 0);
 }
 
 // Функция для анимации "тряски" кнопки
@@ -4042,8 +4042,8 @@ async function searchByLogin() {
         window.accounts = loadedAccounts;
     }
     
-    const foundAccounts = accounts.filter(acc => 
-        acc.psnLogin.toLowerCase().includes(loginSearch)
+    const foundAccounts = accounts.filter(acc =>
+        String(acc.psnLogin || '').toLowerCase().includes(loginSearch)
     );
     
     if (foundAccounts.length === 0) {
@@ -4087,7 +4087,7 @@ async function searchByLogin() {
     const statsBtn = document.getElementById('showStatsBtn');
     if (statsBtn) statsBtn.style.display = 'none';
     document.getElementById('statsSection').style.display = 'none';
-    displaySearchResults(foundAccounts, `по логину "${loginSearch}"`);
+    displaySearchResults(foundAccounts, `по логину "${loginSearch}"`, { includeSold: true });
     updateToggleButtonUI();
 }
 
@@ -4317,13 +4317,15 @@ function displaySearchResults(accountsList, gameName, options = {}) {
         return totalPositions > 0 && soldPositions === totalPositions;
     }
     
-    // Фильтруем аккаунты в зависимости от настройки
+    // Поиск по логину показывает аккаунт и без свободных слотов.
+    // По игре проданные по-прежнему спрятаны, пока не нажата кнопка.
+    const keepSold = options.includeSold === true;
     let filteredAccounts = accountsList;
     let hiddenCount = 0;
     
     if (showSoldOnly) {
         filteredAccounts = accountsList.filter(account => isAccountFullySold(account));
-    } else {
+    } else if (!keepSold) {
         filteredAccounts = accountsList.filter(account => !isAccountFullySold(account));
         hiddenCount = accountsList.length - filteredAccounts.length;
     }
@@ -4760,6 +4762,48 @@ async function saveAccountChanges() {
     showNotification('Изменения сохранены и синхронизированы! ✅', 'success');
 }
 
+function managerSearchQuery() {
+    const searchInput = document.getElementById('managerGameSearch');
+    const loginInput = document.getElementById('managerLogin');
+    const searchTerm = searchInput && searchInput.value.trim();
+
+    if (searchTerm) {
+        const foundGame = games.find(game =>
+            game.name.toLowerCase().includes(searchTerm.toLowerCase())
+        );
+        if (foundGame) {
+            return {
+                accounts: accounts.filter(acc => acc.gameId === foundGame.id),
+                title: foundGame.name,
+                byLogin: false
+            };
+        }
+        const loginSearch = searchTerm.toLowerCase();
+        const byLogin = accounts.filter(acc =>
+            String(acc.psnLogin || '').toLowerCase().includes(loginSearch)
+        );
+        if (byLogin.length) {
+            return {
+                accounts: byLogin,
+                title: `по логину "${searchTerm}"`,
+                byLogin: true
+            };
+        }
+    }
+
+    if (loginInput && loginInput.value.trim()) {
+        const loginSearch = loginInput.value.trim().toLowerCase();
+        return {
+            accounts: accounts.filter(acc =>
+                String(acc.psnLogin || '').toLowerCase().includes(loginSearch)
+            ),
+            title: `по логину "${loginSearch}"`,
+            byLogin: true
+        };
+    }
+    return null;
+}
+
 function toggleShowAllAccounts() {
     // Переключаем флаг
     showSoldOnly = !showSoldOnly;
@@ -4769,29 +4813,16 @@ function toggleShowAllAccounts() {
         текущая_страница: window.location.pathname
     });
     
-    // Обновляем отображение ВСЕХ аккаунтов текущей игры
     const searchInput = document.getElementById('managerGameSearch');
-    const loginInput = document.getElementById('managerLogin');
-    
+    const query = managerSearchQuery();
     let accountsToShow = [];
     let searchTitle = '';
-    
-    if (searchInput && searchInput.value.trim()) {
-        const searchTerm = searchInput.value.trim();
-        const foundGame = games.find(game => 
-            game.name.toLowerCase().includes(searchTerm.toLowerCase())
-        );
-        
-        if (foundGame) {
-            accountsToShow = accounts.filter(acc => acc.gameId === foundGame.id);
-            searchTitle = foundGame.name;
-        }
-    } else if (loginInput && loginInput.value.trim()) {
-        const loginSearch = loginInput.value.trim().toLowerCase();
-        accountsToShow = accounts.filter(acc => 
-            acc.psnLogin.toLowerCase().includes(loginSearch)
-        );
-        searchTitle = `по логину "${loginSearch}"`;
+    let includeSold = false;
+
+    if (query) {
+        accountsToShow = query.accounts;
+        searchTitle = query.title;
+        includeSold = query.byLogin;
     } else {
         accountsToShow = accounts;
         searchTitle = 'все аккаунты';
@@ -4801,7 +4832,7 @@ function toggleShowAllAccounts() {
     }
     
     console.log(`📊 Показать: ${accountsToShow.length} аккаунтов`);
-    displaySearchResults(accountsToShow, searchTitle);
+    displaySearchResults(accountsToShow, searchTitle, { includeSold });
     
     // ===== ВАЖНО: Кнопка обновится внутри displaySearchResults, так что здесь не нужно =====
     
@@ -5112,17 +5143,29 @@ function openSaleModal(accountId, positionType, positionName, positionIndex) {
     }, 100);
 }
 
+function inboxMarketplaceLock() {
+    const lock = window.inboxSaleContext && window.inboxSaleContext.marketplaceLock;
+    return lock === 'avito' || lock === 'telegram' ? lock : '';
+}
+
 function syncSalePaymentMethod() {
     const pay = document.getElementById('salePaymentMethod');
     const market = document.getElementById('saleMarketplace');
     const button = document.getElementById('saleConfirmBtn');
     if (!pay || !market) return;
-    const keep = market.value === 'telegram' ? 'telegram' : 'avito';
+    const lock = inboxMarketplaceLock();
+    if (lock && pay.value === 'funpay') pay.value = 'platega';
     if (pay.value === 'funpay') {
         market.innerHTML = '<option value="funpay">Funpay</option>';
         market.value = 'funpay';
         market.disabled = true;
+    } else if (lock) {
+        const label = lock === 'avito' ? 'Avito' : 'Telegram';
+        market.innerHTML = `<option value="${lock}">${label}</option>`;
+        market.value = lock;
+        market.disabled = true;
     } else {
+        const keep = market.value === 'telegram' ? 'telegram' : 'avito';
         market.innerHTML = '<option value="avito">Avito</option><option value="telegram">Telegram</option>';
         market.value = keep;
         market.disabled = false;
@@ -5173,7 +5216,9 @@ async function confirmSaleAndShowDataNow() {
     const salePrice = document.getElementById('salePrice').value;
     const paymentMethod = document.getElementById('salePaymentMethod')?.value || '';
     let marketplace = document.getElementById('saleMarketplace').value;
-    if (paymentMethod === 'funpay') marketplace = 'funpay';
+    const lockedMarket = inboxMarketplaceLock();
+    if (paymentMethod === 'funpay' && !lockedMarket) marketplace = 'funpay';
+    if (lockedMarket) marketplace = lockedMarket;
     const saleDate = document.getElementById('saleDate').value;
     const saleTime = document.getElementById('saleTime').value;
     let saleNotes = document.getElementById('saleNotes').value;
@@ -5834,7 +5879,7 @@ async function deliverSalePacketToInbox(accountId, sale, context = {}) {
 
     if (context.linkAccount && typeof window.inboxLinkAccount === 'function') {
         try {
-            await window.inboxLinkAccount(accountId);
+            await window.inboxLinkAccount(accountId, chatId);
         } catch (_) {}
     }
 
@@ -5879,6 +5924,42 @@ async function deliverSalePacketToInbox(accountId, sale, context = {}) {
         showNotification('Продажа оформлена, пакет отправлен в чат', 'success');
     }
 }
+
+window.deliverPaidInboxSale = async function deliverPaidInboxSale(hold) {
+    if (!hold?.id || !hold.inboxChatId || !firebase?.database) return;
+    if (typeof window.inboxReply !== 'function') return;
+    const token = `c_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const ref = firebase.database().ref('paymentHolds/' + hold.id);
+    const tx = await ref.transaction((current) => {
+        if (!current || current.inboxSentAt || current.inboxSendingAt) return;
+        return Object.assign({}, current, { inboxSendingAt: Date.now(), inboxClaim: token });
+    });
+    const claimed = tx.snapshot.val();
+    if (!tx.committed || !claimed || claimed.inboxClaim !== token) return;
+    try {
+        await deliverSalePacketToInbox(claimed.accountId, {
+            positionType: claimed.positionType,
+            positionName: claimed.positionName,
+            marketplace: claimed.marketplace || 'avito'
+        }, {
+            chatId: claimed.inboxChatId,
+            autoSend: true,
+            linkAccount: claimed.inboxLinkAccount !== false
+        });
+        await ref.update({
+            inboxSentAt: Date.now(),
+            inboxSendingAt: null,
+            inboxSendError: null
+        });
+    } catch (error) {
+        await ref.update({
+            inboxSendingAt: null,
+            inboxClaim: null,
+            inboxSendError: String(error.message || error).slice(0, 300)
+        });
+        throw error;
+    }
+};
 
 // ============================================
 // ПОКАЗ ДАННЫХ ПОСЛЕ ПРОДАЖИ (ТОЛЬКО ПРАВИЛА ДЛЯ ВЫБРАННОЙ ПОЗИЦИИ)
@@ -7424,6 +7505,7 @@ function closeSaleModal() {
     window.currentSaleAccount = null;
     window.currentSalePosition = null;
     window.currentSalePositionIndex = null;
+    window.inboxSaleContext = null;
     
     console.log('✅ Модальное окно продажи закрыто');
 }
@@ -9637,26 +9719,8 @@ function updateToggleButtonUI() {
     // Считаем количество скрытых аккаунтов
     let hiddenCount = 0;
     
-    // Получаем текущий список аккаунтов из результатов поиска
-    const searchInput = document.getElementById('managerGameSearch');
-    const loginInput = document.getElementById('managerLogin');
-    
-    let currentAccountsList = [];
-    
-    if (searchInput && searchInput.value.trim()) {
-        const searchTerm = searchInput.value.trim();
-        const foundGame = games.find(game => 
-            game.name.toLowerCase().includes(searchTerm.toLowerCase())
-        );
-        if (foundGame) {
-            currentAccountsList = accounts.filter(acc => acc.gameId === foundGame.id);
-        }
-    } else if (loginInput && loginInput.value.trim()) {
-        const loginSearch = loginInput.value.trim().toLowerCase();
-        currentAccountsList = accounts.filter(acc => 
-            acc.psnLogin.toLowerCase().includes(loginSearch)
-        );
-    }
+    const query = managerSearchQuery();
+    const currentAccountsList = query ? query.accounts : [];
     
     // Если нет аккаунтов в текущем поиске - прячем кнопку
     if (currentAccountsList.length === 0) {
@@ -9683,7 +9747,7 @@ function updateToggleButtonUI() {
         return totalPositions > 0 && soldPositions === totalPositions;
     }).length;
     
-    hiddenCount = fullySoldCount;
+    hiddenCount = (query.byLogin && !showSoldOnly) ? 0 : fullySoldCount;
     
     // Показываем или скрываем контейнер в зависимости от наличия скрытых аккаунтов
     if (hiddenCount > 0) {
@@ -9826,8 +9890,8 @@ async function searchByLoginDirect(loginSearch) {
         await loadAccountsFromFirebase();
     }
     
-    const foundAccounts = accounts.filter(acc => 
-        acc.psnLogin.toLowerCase().includes(loginSearch.toLowerCase())
+    const foundAccounts = accounts.filter(acc =>
+        String(acc.psnLogin || '').toLowerCase().includes(loginSearch.toLowerCase())
     );
     
     if (foundAccounts.length === 0) {
@@ -9871,7 +9935,7 @@ async function searchByLoginDirect(loginSearch) {
     
     document.getElementById('statsSection').style.display = 'none';
     
-    displaySearchResults(foundAccounts, `по логину "${loginSearch}"`);
+    displaySearchResults(foundAccounts, `по логину "${loginSearch}"`, { includeSold: true });
     updateToggleButtonUI();
 }
 

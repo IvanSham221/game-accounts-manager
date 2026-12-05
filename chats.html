@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Чаты - Менеджер игровых аккаунтов</title>
-  <link rel="stylesheet" href="style.css?v=20261108ui" />
-  <link rel="stylesheet" href="inbox.css?v=20261108dates" />
+  <link rel="stylesheet" href="style.css?v=20261130pay" />
+  <link rel="stylesheet" href="inbox.css?v=20261130hold" />
 </head>
 <body class="inbox-body">
   <div id="mobileMenu" class="mobile-menu">
@@ -99,8 +99,11 @@
           <div class="inbox-compose-wrap">
             <div class="inbox-suggest hidden" id="inboxSuggest" role="listbox" aria-label="Быстрые ответы"></div>
             <div class="inbox-compose-box">
+              <div class="inbox-photo-preview hidden" id="inboxPhotoPreview"></div>
               <textarea id="inboxComposeText" rows="2" placeholder="Введите ваше сообщение" autocomplete="off"></textarea>
               <div class="inbox-compose-bar">
+                <button type="button" class="inbox-attach" id="inboxAttach" title="Прикрепить фото">Фото</button>
+                <input type="file" id="inboxPhoto" accept="image/jpeg,image/png,image/gif,image/webp,image/heic,image/bmp" hidden />
                 <span class="inbox-compose-hint" id="inboxComposeHint">Уйдёт клиенту в Авито</span>
                 <button type="button" class="inbox-send" id="inboxComposeSend">Отправить</button>
               </div>
@@ -185,7 +188,8 @@
   <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
   <script src="firebase.js?v=20261108gamepanel"></script>
   <script src="security.js"></script>
-  <script src="script.js?v=20261111review"></script>
-  <script src="inbox.js?v=20261111names3"></script>
+  <script src="script.js?v=20261130chat"></script>
+  <script src="payments.js?v=20261130hold"></script>
+  <script src="inbox.js?v=20261130hold"></script>
 </body>
 </html>

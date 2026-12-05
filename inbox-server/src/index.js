@@ -4,13 +4,15 @@ const express = require('express');
 const cors = require('cors');
 const avito = require('./avito');
 const chats = require('./chats');
+const telegram = require('./telegram');
+const deliver = require('./deliver');
 
 const app = express();
 const PORT = Number(process.env.PORT || 3010);
 const BASE = (process.env.BASE_PATH || '/inbox').replace(/\/$/, '') || '';
 
 app.use(cors({ origin: true }));
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '15mb' }));
 
 function requireApiKey(req, res, next) {
   const key = process.env.INBOX_API_KEY || '';
@@ -146,6 +148,79 @@ app.post(`${BASE}/api/inbox/close`, requireApiKey, async (req, res) => {
   }
 });
 
+function messageIdFrom(sent, fallback) {
+  return String(
+    sent?.id ||
+      sent?.result?.id ||
+      sent?.message_id ||
+      sent?.message?.id ||
+      sent?.result?.message_id ||
+      fallback
+  );
+}
+
+app.post(`${BASE}/api/inbox/reply-image`, requireApiKey, async (req, res) => {
+  try {
+    const manager = managerFromBody(req.body);
+    const chatId = String(req.body.chatId || '').trim();
+    const text = String(req.body.text || '').trim();
+    const mime = String(req.body.mime || '').toLowerCase();
+    const filename = String(req.body.filename || 'photo.jpg').slice(0, 80);
+    const raw = String(req.body.imageBase64 || '').replace(/^data:[^,]*,/, '');
+    const allowed = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/heic', 'image/bmp'];
+    if (!manager.id || !chatId || !raw) {
+      return res.status(400).json({ ok: false, message: 'Нужны диалог и фото' });
+    }
+    if (!allowed.includes(mime)) {
+      return res.status(400).json({ ok: false, message: 'Нужно фото JPEG, PNG, GIF или WEBP' });
+    }
+    const buffer = Buffer.from(raw, 'base64');
+    if (!buffer.length || buffer.length > 8 * 1024 * 1024) {
+      return res.status(400).json({ ok: false, message: 'Фото пустое или больше 8 МБ' });
+    }
+    const existing = await chats.getChat(chatId);
+    if (!existing) return res.status(404).json({ ok: false, message: 'Чат не найден' });
+    if (existing.status !== 'assigned' || existing.assigneeId !== manager.id) {
+      if (manager.role !== 'admin') {
+        return res.status(403).json({ ok: false, message: 'Сначала примите диалог в «Мои»' });
+      }
+    }
+
+    let textError = '';
+    if (existing.channel === 'telegram') {
+      const telegramChatId = existing.telegramChatId || String(existing.id || chatId).replace(/^tg_/, '');
+      const sent = await telegram.sendPhoto(telegramChatId, buffer, filename, mime, text);
+      await chats.appendOutbound(
+        chatId,
+        text,
+        `tg_${telegramChatId}_${sent.messageId || Date.now()}`,
+        manager,
+        { mediaKind: 'image', mediaFileId: sent.fileId || '' }
+      );
+    } else {
+      const uploaded = await avito.uploadImage(buffer, filename, mime);
+      const sent = await avito.sendImage(chatId, uploaded.imageId);
+      await chats.appendOutbound(chatId, '', messageIdFrom(sent, `out_img_${Date.now()}`), manager, {
+        mediaKind: 'image',
+        mediaUrl: uploaded.mediaUrl || ''
+      });
+      if (text) {
+        try {
+          const textSent = await avito.sendMessage(chatId, text);
+          await chats.appendOutbound(chatId, text, messageIdFrom(textSent, `out_${Date.now()}`), manager);
+        } catch (error) {
+          textError = error.message || 'Подпись не ушла';
+        }
+      }
+    }
+    await chats.clearUnread(chatId);
+    res.json({ ok: true, textError });
+  } catch (e) {
+    console.error('reply image error', e.message || e);
+    res.status(e.status || 500).json({ ok: false, message: e.message });
+  }
+});
+
 app.post(`${BASE}/api/inbox/reply`, requireApiKey, async (req, res) => {
   try {
     const manager = managerFromBody(req.body);
@@ -161,18 +236,18 @@ app.post(`${BASE}/api/inbox/reply`, requireApiKey, async (req, res) => {
         return res.status(403).json({ ok: false, message: 'Сначала примите диалог в «Мои»' });
       }
     }
-    const sent = await avito.sendMessage(chatId, text);
-    const messageId = String(
-      sent?.id ||
-        sent?.result?.id ||
-        sent?.message_id ||
-        sent?.message?.id ||
-        sent?.result?.message_id ||
-        `out_${Date.now()}`
-    );
+    let messageId = `out_${Date.now()}`;
+    if (existing.channel === 'telegram') {
+      const telegramChatId = existing.telegramChatId || String(existing.id || chatId).replace(/^tg_/, '');
+      const sent = await telegram.sendMessage(telegramChatId, text);
+      messageId = `tg_${telegramChatId}_${sent?.message_id || Date.now()}`;
+    } else {
+      const sent = await avito.sendMessage(chatId, text);
+      messageId = messageIdFrom(sent, messageId);
+    }
     await chats.appendOutbound(chatId, text, messageId, manager);
     await chats.clearUnread(chatId);
-    res.json({ ok: true, sent });
+    res.json({ ok: true });
   } catch (e) {
     console.error('reply error', e.message || e);
     res.status(e.status || 500).json({ ok: false, message: e.message });
@@ -207,6 +282,119 @@ app.post(`${BASE}/api/avito/subscribe`, requireApiKey, async (req, res) => {
   }
 });
 
+app.post(`${BASE}/api/inbox/refresh-media`, requireApiKey, async (req, res) => {
+  try {
+    const chatId = String(req.body?.chatId || '').trim();
+    if (!chatId) return res.status(400).json({ ok: false, message: 'Нужен chatId' });
+    const chat = await chats.getChat(chatId);
+    if (!chat || chat.channel === 'telegram') return res.json({ ok: true, updated: 0 });
+    const raw = await avito.getMessages(chatId, 100);
+    const list = Array.isArray(raw?.messages) ? raw.messages : Array.isArray(raw) ? raw : [];
+    const voiceIds = [];
+    const rows = list.map((msg) => {
+      const media = chats.extractAvitoMedia(msg, msg.content || msg);
+      if (media.voiceId) voiceIds.push(media.voiceId);
+      return { msg, media };
+    });
+    let voices = {};
+    if (voiceIds.length) {
+      try {
+        const data = await avito.getVoiceFiles(voiceIds);
+        voices = data?.voices_urls || data?.voicesUrls || {};
+      } catch (error) {
+        console.warn('voice urls', error.message);
+      }
+    }
+    let updated = 0;
+    for (const { msg, media } of rows) {
+      const messageId = msg.id || msg.message_id;
+      if (!messageId || !media.mediaKind) continue;
+      const key = chats.safeKey(messageId);
+      const prev = await require('./firebase').get(`inboxMessages/${chats.safeKey(chatId)}/${key}`);
+      if (!prev) continue;
+      const patch = {};
+      if (media.mediaKind && prev.mediaKind !== media.mediaKind) patch.mediaKind = media.mediaKind;
+      if (media.mediaUrl && prev.mediaUrl !== media.mediaUrl) patch.mediaUrl = media.mediaUrl;
+      if (media.voiceId && prev.voiceId !== media.voiceId) patch.voiceId = media.voiceId;
+      if ((prev.text === '[сообщение без текста]' || !String(prev.text || '').trim()) && media.mediaKind) {
+        patch.text = media.text || '';
+      }
+      if (!Object.keys(patch).length) continue;
+      await require('./firebase').update(`inboxMessages/${chats.safeKey(chatId)}/${key}`, patch);
+      updated += 1;
+    }
+    if (updated && (chat.lastMessage === '[сообщение без текста]' || !chat.lastMessage)) {
+      await require('./firebase').update(`inboxChats/${chats.safeKey(chatId)}`, {
+        lastMessage: 'Фото'
+      });
+    }
+    res.json({ ok: true, updated, voices: Object.keys(voices).length });
+  } catch (e) {
+    res.status(500).json({ ok: false, message: e.message });
+  }
+});
+
+app.get(`${BASE}/api/inbox/avito-voice`, requireApiKey, async (req, res) => {
+  try {
+    const voiceId = String(req.query.voiceId || '').trim();
+    if (!voiceId) return res.status(400).end();
+    const data = await avito.getVoiceFiles([voiceId]);
+    const url = data?.voices_urls?.[voiceId] || data?.voicesUrls?.[voiceId];
+    if (!url) return res.status(404).end();
+    const file = await fetch(url);
+    if (!file.ok) return res.status(502).end();
+    res.setHeader('Content-Type', file.headers.get('content-type') || 'audio/mp4');
+    res.setHeader('Cache-Control', 'private, max-age=120');
+    res.send(Buffer.from(await file.arrayBuffer()));
+  } catch (e) {
+    res.status(500).json({ ok: false, message: e.message });
+  }
+});
+
+app.get(`${BASE}/api/inbox/tg-file`, requireApiKey, async (req, res) => {
+  try {
+    const fileId = String(req.query.fileId || '').trim();
+    if (!fileId) return res.status(400).end();
+    const file = await telegram.getFileStream(fileId);
+    res.setHeader('Content-Type', file.contentType);
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.send(file.body);
+  } catch (e) {
+    res.status(500).json({ ok: false, message: e.message });
+  }
+});
+
+app.post(`${BASE}/api/telegram/webhook`, async (req, res) => {
+  const secret = String(process.env.TELEGRAM_WEBHOOK_SECRET || '').trim();
+  if (secret && req.header('X-Telegram-Bot-Api-Secret-Token') !== secret) {
+    return res.status(401).json({ ok: false });
+  }
+  res.status(200).json({ ok: true });
+  try {
+    const parsed = telegram.parseUpdate(req.body);
+    if (!parsed) return;
+    await chats.upsertIncomingMessage(parsed);
+    console.log('Telegram msg saved', parsed.chatId, parsed.mediaKind || 'text');
+  } catch (e) {
+    console.error('Telegram webhook', e.message || e);
+  }
+});
+
+app.post(`${BASE}/api/telegram/subscribe`, requireApiKey, async (req, res) => {
+  try {
+    const publicUrl = (process.env.PUBLIC_URL || '').replace(/\/$/, '');
+    const url = req.body?.url || `${publicUrl}${BASE}/api/telegram/webhook`;
+    if (!url.startsWith('https://')) {
+      return res.status(400).json({ ok: false, message: 'Нужен https URL webhook' });
+    }
+    const result = await telegram.setWebhook(url);
+    res.json({ ok: true, url, result });
+  } catch (e) {
+    res.status(500).json({ ok: false, message: e.message });
+  }
+});
+
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`pshub-inbox on :${PORT} base=${BASE || '/'}`);
+  deliver.start();
 });

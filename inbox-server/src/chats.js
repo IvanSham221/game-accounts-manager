@@ -14,6 +14,14 @@ async function getChat(chatId) {
   return fb.get(`inboxChats/${safeKey(chatId)}`);
 }
 
+function messagePreview(text, mediaKind) {
+  const raw = String(text || '').trim();
+  if (raw && raw !== '[сообщение без текста]') return raw;
+  if (mediaKind === 'image') return 'Фото';
+  if (mediaKind === 'voice') return 'Голосовое сообщение';
+  return raw || '[сообщение без текста]';
+}
+
 async function upsertIncomingMessage({
   chatId,
   messageId,
@@ -28,11 +36,24 @@ async function upsertIncomingMessage({
   buyerProfileUrl = '',
   authorName = '',
   authorId = '',
-  createdAt
+  createdAt,
+  channel = '',
+  mediaKind = '',
+  mediaUrl = '',
+  voiceId = '',
+  mediaFileId = '',
+  buyerUsername = '',
+  telegramChatId = ''
 }) {
   const id = safeKey(chatId);
   const msgId = safeKey(messageId || `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
   const existing = (await getChat(chatId)) || {};
+  const channelName = channel || existing.channel || 'avito';
+  let prevMsg = null;
+  try {
+    prevMsg = await fb.get(`inboxMessages/${id}/${msgId}`);
+  } catch (_) {}
+  const isNew = !prevMsg;
   const wasClosed = existing.status === 'closed';
   const assigned = existing.status === 'assigned' && existing.assigneeId;
 
@@ -47,21 +68,24 @@ async function upsertIncomingMessage({
     assigneeName = null;
   }
 
-  const unreadBump = direction === 'in' ? 1 : 0;
+  const unreadBump = direction === 'in' && isNew ? 1 : 0;
+  const preview = messagePreview(text, mediaKind || prevMsg?.mediaKind || '');
   const chatPatch = {
     id,
-    channel: 'avito',
+    channel: channelName,
     status,
     assigneeId,
     assigneeName,
-    buyerName: buyerName || existing.buyerName || 'Покупатель Авито',
+    buyerName: buyerName || existing.buyerName || (channelName === 'telegram' ? 'Покупатель Telegram' : 'Покупатель Авито'),
+    buyerUsername: buyerUsername || existing.buyerUsername || '',
+    telegramChatId: telegramChatId || existing.telegramChatId || '',
     buyerProfileUrl: buyerProfileUrl || existing.buyerProfileUrl || '',
     itemId: itemId || existing.itemId || '',
     itemTitle: itemTitle || existing.itemTitle || '',
     itemUrl: itemUrl || existing.itemUrl || '',
     itemPrice: itemPrice || existing.itemPrice || '',
     itemImage: itemImage || existing.itemImage || '',
-    lastMessage: text || existing.lastMessage || '',
+    lastMessage: preview || existing.lastMessage || '',
     lastDirection: direction,
     updatedAt: nowIso(),
     unread: direction === 'in' ? (Number(existing.unread) || 0) + unreadBump : Number(existing.unread) || 0
@@ -83,15 +107,21 @@ async function upsertIncomingMessage({
 
   const sellerId = String(process.env.AVITO_USER_ID || '');
   const aid = String(authorId || '');
-  const fromBuyer = Boolean(aid && sellerId && aid !== sellerId && /^\d+$/.test(aid));
+  const fromBuyer =
+    channelName !== 'telegram' &&
+    Boolean(aid && sellerId && aid !== sellerId && /^\d+$/.test(aid));
 
   const msgPatch = {
     id: msgId,
     text: text || '',
     direction: fromBuyer ? 'in' : direction,
     createdAt: createdAt || nowIso(),
-    channel: 'avito'
+    channel: channelName
   };
+  if (mediaKind) msgPatch.mediaKind = mediaKind;
+  if (mediaUrl) msgPatch.mediaUrl = mediaUrl;
+  if (voiceId) msgPatch.voiceId = voiceId;
+  if (mediaFileId) msgPatch.mediaFileId = mediaFileId;
   if (fromBuyer) {
     msgPatch.authorName = buyerName || existing.buyerName || authorName || 'Покупатель';
     msgPatch.authorId = aid;
@@ -108,7 +138,7 @@ async function upsertIncomingMessage({
   }
 
   try {
-    const prev = await fb.get(`inboxMessages/${id}/${msgId}`);
+    const prev = prevMsg;
     if (fromBuyer) {
       if (prev?.createdAt) msgPatch.createdAt = prev.createdAt;
     } else if (prev) {
@@ -116,6 +146,10 @@ async function upsertIncomingMessage({
       if (prev.authorName) msgPatch.authorName = prev.authorName;
       if (prev.authorId) msgPatch.authorId = prev.authorId;
       if (prev.createdAt) msgPatch.createdAt = prev.createdAt;
+      if (!msgPatch.mediaKind && prev.mediaKind) msgPatch.mediaKind = prev.mediaKind;
+      if (!msgPatch.mediaUrl && prev.mediaUrl) msgPatch.mediaUrl = prev.mediaUrl;
+      if (!msgPatch.voiceId && prev.voiceId) msgPatch.voiceId = prev.voiceId;
+      if (!msgPatch.mediaFileId && prev.mediaFileId) msgPatch.mediaFileId = prev.mediaFileId;
       if (
         authorName &&
         msgPatch.direction === 'out' &&
@@ -218,14 +252,18 @@ async function clearUnread(chatId) {
   await fb.update(`inboxChats/${id}`, { unread: 0, updatedAt: nowIso() });
 }
 
-async function appendOutbound(chatId, text, messageId, manager = {}) {
+async function appendOutbound(chatId, text, messageId, manager = {}, media = {}) {
   return upsertIncomingMessage({
     chatId,
     messageId: messageId || `out_${Date.now()}`,
     text,
     direction: 'out',
     authorName: manager.name || manager.id || 'Менеджер',
-    authorId: manager.id || ''
+    authorId: manager.id || '',
+    mediaKind: media.mediaKind || '',
+    mediaUrl: media.mediaUrl || '',
+    mediaFileId: media.mediaFileId || '',
+    voiceId: media.voiceId || ''
   });
 }
 
@@ -249,11 +287,13 @@ function parseAvitoWebhook(payload) {
     value.message ||
     value;
 
+  const media = extractAvitoMedia(value, message);
   const text =
     (typeof message === 'string' ? message : null) ||
     message?.text ||
     message?.content?.text ||
     value.text ||
+    media.text ||
     '';
 
   const messageId =
@@ -311,18 +351,86 @@ function parseAvitoWebhook(payload) {
     '';
 
   if (!chatId) return null;
-  // Ignore pure system noise without text when possible
+  const trimmed = String(text || '').trim();
+  const visible = trimmed || (media.mediaKind ? '' : '[сообщение без текста]');
   return {
     chatId: String(chatId),
     messageId: String(messageId),
-    text: String(text || '').trim() || '[сообщение без текста]',
+    text: visible,
     direction,
     buyerName,
     authorName,
     authorId,
     itemTitle,
-    createdAt
+    createdAt,
+    channel: 'avito',
+    mediaKind: media.mediaKind,
+    mediaUrl: media.mediaUrl,
+    voiceId: media.voiceId
   };
+}
+
+function pickLargestImage(sizes) {
+  if (!sizes || typeof sizes !== 'object') return '';
+  const entries = Object.entries(sizes).filter(([, url]) => typeof url === 'string' && /^https?:\/\//i.test(url));
+  entries.sort((a, b) => imageArea(b[0]) - imageArea(a[0]));
+  return entries[0]?.[1] || '';
+}
+
+function imageArea(key) {
+  const match = String(key).match(/(\d+)\s*x\s*(\d+)/i);
+  if (!match) return 0;
+  return Number(match[1]) * Number(match[2]);
+}
+
+function extractAvitoMedia(value, message) {
+  const content =
+    message && typeof message === 'object' && message.content && typeof message.content === 'object'
+      ? message.content
+      : value?.content && typeof value.content === 'object'
+        ? value.content
+        : message && typeof message === 'object'
+          ? message
+          : {};
+  const type = String(value?.type || message?.type || content.type || '').toLowerCase();
+  const image = content.image || value?.image || message?.image;
+  const sizes = image?.sizes || (image && typeof image === 'object' && !image.voice_id ? image : null);
+  const imageUrl = pickLargestImage(sizes);
+  if (imageUrl || type === 'image' || type === 'photo') {
+    return {
+      mediaKind: 'image',
+      mediaUrl: imageUrl,
+      voiceId: '',
+      text: String(content.text || '').trim()
+    };
+  }
+  const voice = content.voice || value?.voice || message?.voice || {};
+  const voiceId = String(voice.voice_id || voice.voiceId || voice.id || '');
+  if (voiceId || type === 'voice' || type === 'audio') {
+    return { mediaKind: 'voice', mediaUrl: '', voiceId, text: '' };
+  }
+  return { mediaKind: '', mediaUrl: '', voiceId: '', text: '' };
+}
+
+async function linkAccountToChat(chatId, account) {
+  const id = safeKey(chatId);
+  const existing = (await getChat(chatId)) || {};
+  const current = Array.isArray(existing.linkedAccounts) ? existing.linkedAccounts.filter(Boolean) : [];
+  if (current.some((item) => String(item.id) === String(account.id))) return existing;
+  current.push({
+    id: account.id,
+    psnLogin: account.psnLogin || '',
+    gameName: account.gameName || '',
+    email: account.email || '',
+    linkedAt: nowIso(),
+    linkedBy: 'payment',
+    linkedByName: 'Оплата'
+  });
+  await fb.update(`inboxChats/${id}`, {
+    linkedAccounts: current,
+    updatedAt: nowIso()
+  });
+  return getChat(chatId);
 }
 
 module.exports = {
@@ -333,6 +441,9 @@ module.exports = {
   clearUnread,
   appendOutbound,
   parseAvitoWebhook,
+  extractAvitoMedia,
+  linkAccountToChat,
+  messagePreview,
   getChat,
   safeKey
 };

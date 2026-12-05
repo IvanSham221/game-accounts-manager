@@ -71,6 +71,55 @@ async function sendMessage(chatId, text) {
   });
 }
 
+function largestImageUrl(sizes) {
+  if (!sizes || typeof sizes !== 'object') return '';
+  const entries = Object.entries(sizes).filter(([, url]) => typeof url === 'string' && /^https?:\/\//i.test(url));
+  entries.sort((a, b) => {
+    const area = (key) => {
+      const match = String(key).match(/(\d+)\s*x\s*(\d+)/i);
+      return match ? Number(match[1]) * Number(match[2]) : 0;
+    };
+    return area(b[0]) - area(a[0]);
+  });
+  return entries[0]?.[1] || '';
+}
+
+async function uploadImage(buffer, filename, mime) {
+  const token = await getAccessToken();
+  const boundary = `pshub${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`;
+  const safeName = String(filename || 'photo.jpg').replace(/["\r\n]/g, '') || 'photo.jpg';
+  const body = Buffer.concat([
+    Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="uploadfile[]"; filename="${safeName}"\r\nContent-Type: ${mime || 'image/jpeg'}\r\n\r\n`
+    ),
+    buffer,
+    Buffer.from(`\r\n--${boundary}--\r\n`)
+  ]);
+  const res = await fetch(`https://api.avito.ru/messenger/v1/accounts/${userId()}/uploadImages`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': `multipart/form-data; boundary=${boundary}`
+    },
+    body
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(`Avito upload image: ${res.status} ${JSON.stringify(data)}`);
+  }
+  const images = data && typeof data === 'object' && data.images && typeof data.images === 'object' ? data.images : data;
+  const imageId = Object.keys(images || {}).find((key) => images[key] && typeof images[key] === 'object');
+  if (!imageId) throw new Error('Авито не принял фото');
+  return { imageId, mediaUrl: largestImageUrl(images[imageId]) };
+}
+
+async function sendImage(chatId, imageId) {
+  return avitoFetch(`/messenger/v1/accounts/${userId()}/chats/${chatId}/messages/image`, {
+    method: 'POST',
+    body: { image_id: imageId }
+  });
+}
+
 async function markRead(chatId) {
   try {
     return await avitoFetch(
@@ -118,9 +167,26 @@ module.exports = {
   getAccessToken,
   subscribeWebhook,
   sendMessage,
+  uploadImage,
+  sendImage,
   markRead,
   getChatById,
   enrichChatMeta,
   extractItemMeta,
-  userId
+  userId,
+  getMessages,
+  getVoiceFiles
 };
+
+async function getMessages(chatId, limit = 100) {
+  return avitoFetch(
+    `/messenger/v3/accounts/${userId()}/chats/${encodeURIComponent(chatId)}/messages/?limit=${limit}`
+  );
+}
+
+async function getVoiceFiles(voiceIds) {
+  const ids = [...new Set((voiceIds || []).map((id) => String(id || '').trim()).filter(Boolean))];
+  if (!ids.length) return { voices_urls: {} };
+  const query = ids.map((id) => `voice_ids=${encodeURIComponent(id)}`).join('&');
+  return avitoFetch(`/messenger/v1/accounts/${userId()}/getVoiceFiles?${query}`);
+}
