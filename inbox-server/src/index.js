@@ -86,14 +86,14 @@ app.post(`${BASE}/api/avito/webhook`, async (req, res) => {
 async function enrichChatRecord(id, chat) {
   const current = chat || (await chats.getChat(id)) || { id };
   const channel = current.channel || (String(id).startsWith('tg_') ? 'telegram' : 'avito');
-  const updatedAt = new Date().toISOString();
-  const patch = { updatedAt };
+  const checkedAt = new Date().toISOString();
+  const patch = {};
   if (channel === 'telegram') {
     const userId = String(current.telegramChatId || String(id).replace(/^tg_/, '')).trim();
     if (!/^\d+$/.test(userId)) return false;
     const fileId = await telegram.getProfilePhotoFileId(userId);
     if (fileId) patch.buyerAvatarFileId = fileId;
-    else patch.avatarCheckedAt = updatedAt;
+    else patch.avatarCheckedAt = checkedAt;
   } else {
     const meta = await avito.enrichChatMeta(id);
     if (meta.itemId) patch.itemId = meta.itemId;
@@ -104,14 +104,49 @@ async function enrichChatRecord(id, chat) {
     if (meta.buyerName) patch.buyerName = meta.buyerName;
     if (meta.buyerProfileUrl) patch.buyerProfileUrl = meta.buyerProfileUrl;
     if (meta.buyerAvatar) patch.buyerAvatar = meta.buyerAvatar;
-    else patch.avatarCheckedAt = updatedAt;
+    else patch.avatarCheckedAt = checkedAt;
   }
+  if (!Object.keys(patch).length) return false;
   await require('./firebase').update(`inboxChats/${chats.safeKey(id)}`, patch);
   return Boolean(patch.buyerAvatar || patch.buyerAvatarFileId);
 }
 
+async function repairChatTimes() {
+  const fb = require('./firebase');
+  const all = (await fb.get('inboxChats')) || {};
+  let fixed = 0;
+  for (const id of Object.keys(all)) {
+    const stamp = Date.parse(all[id]?.updatedAt || '');
+    if (!stamp) continue;
+    let latest = 0;
+    let latestIso = '';
+    try {
+      const msgs = (await fb.get(`inboxMessages/${id}`)) || {};
+      Object.values(msgs).forEach((msg) => {
+        const time = Date.parse(msg?.createdAt || '');
+        if (time > latest) {
+          latest = time;
+          latestIso = msg.createdAt;
+        }
+      });
+    } catch (_) {
+      continue;
+    }
+    if (latestIso && stamp - latest > 2 * 60 * 1000) {
+      await fb.update(`inboxChats/${id}`, { updatedAt: latestIso });
+      fixed += 1;
+    }
+  }
+  console.log('chat times restored', fixed);
+}
+
 function startAvatarBackfill() {
   setTimeout(async () => {
+    try {
+      await repairChatTimes();
+    } catch (error) {
+      console.warn('chat time repair failed', error.message);
+    }
     try {
       const all = (await require('./firebase').get('inboxChats')) || {};
       const ids = Object.keys(all).filter((id) => {
