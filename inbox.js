@@ -268,6 +268,45 @@
     return (parts[0][0] + parts[1][0]).toUpperCase();
   }
 
+  function buyerAvatarSrc(chat) {
+    const url = String(chat?.buyerAvatar || '').trim();
+    if (/^https?:\/\//i.test(url)) return url;
+    const fileId = String(chat?.buyerAvatarFileId || '').trim();
+    if (!fileId || !INBOX_API || !INBOX_KEY) return '';
+    return `${INBOX_API.replace(/\/$/, '')}/api/inbox/tg-file?fileId=${encodeURIComponent(
+      fileId
+    )}&key=${encodeURIComponent(INBOX_KEY)}`;
+  }
+
+  function avatarBox(className, name, src) {
+    const letters = escapeHtml(initials(name));
+    if (!src) return `<div class="${className}" aria-hidden="true">${letters}</div>`;
+    return `<div class="${className} has-photo" data-initials="${letters}" aria-hidden="true"><img src="${escapeHtml(
+      src
+    )}" alt="" referrerpolicy="no-referrer" /></div>`;
+  }
+
+  const avatarAsked = new Set();
+  function requestBuyerAvatar(chat) {
+    if (!chat?.id || chat.buyerAvatar || chat.buyerAvatarFileId || !INBOX_API || !INBOX_KEY) return;
+    if (avatarAsked.has(chat.id)) return;
+    avatarAsked.add(chat.id);
+    api('/api/inbox/enrich', { chatId: chat.id }).catch(() => {});
+  }
+
+  document.addEventListener(
+    'error',
+    (event) => {
+      const img = event.target;
+      if (!img || img.tagName !== 'IMG') return;
+      const box = img.closest?.('.has-photo');
+      if (!box?.dataset.initials) return;
+      box.classList.remove('has-photo');
+      box.textContent = box.dataset.initials;
+    },
+    true
+  );
+
   function escapeHtml(str) {
     return String(str || '')
       .replace(/&/g, '&amp;')
@@ -397,7 +436,7 @@
               : '';
         return `
         <button type="button" class="inbox-item${active}${unreadCls}" data-id="${escapeHtml(c.id)}">
-          <div class="inbox-avatar" aria-hidden="true">${escapeHtml(initials(buyer))}</div>
+          ${avatarBox('inbox-avatar', buyer, buyerAvatarSrc(c))}
           <div class="inbox-item-body">
             <div class="inbox-item-top">
               <strong>${escapeHtml(title)}</strong>
@@ -421,7 +460,14 @@
     els.infoBody?.classList.remove('hidden');
 
     const buyer = chat.buyerName || 'Покупатель';
-    if (els.infoAvatar) els.infoAvatar.textContent = initials(buyer);
+    const photo = buyerAvatarSrc(chat);
+    if (els.infoAvatar) {
+      els.infoAvatar.classList.toggle('has-photo', Boolean(photo));
+      els.infoAvatar.dataset.initials = initials(buyer);
+      els.infoAvatar.innerHTML = photo
+        ? `<img src="${escapeHtml(photo)}" alt="" referrerpolicy="no-referrer" />`
+        : escapeHtml(initials(buyer));
+    }
     if (els.infoName) els.infoName.textContent = buyer;
     if (els.infoChannel) els.infoChannel.textContent = channelName(chat);
     if (els.infoAssignee) {
@@ -1267,40 +1313,67 @@
     return html;
   }
 
-  function renderMessagesHtml(timeline) {
+  function sameBurst(prev, next) {
+    if (!prev || !next || prev.kind !== next.kind) return false;
+    const clock = formatClock(prev.createdAt);
+    if (!clock || clock !== formatClock(next.createdAt)) return false;
+    if (prev.author !== next.author) return false;
+    if (prev.kind === 'note') return true;
+    return prev.direction === next.direction;
+  }
+
+  function renderMessagesHtml(timeline, chat) {
     if (!timeline.length) {
       return '<div class="inbox-empty-list">Сообщений пока нет</div>';
     }
+    const groups = [];
+    timeline.forEach((item) => {
+      const current = groups[groups.length - 1];
+      const prev = current?.items[current.items.length - 1];
+      if (prev && sameBurst(prev, item)) current.items.push(item);
+      else groups.push({ items: [item] });
+    });
+    const photo = buyerAvatarSrc(chat);
     let lastDay = '';
-    return timeline
-      .map((item) => {
-        const day = dayKey(item.createdAt);
+    return groups
+      .map((group) => {
+        const first = group.items[0];
+        const day = dayKey(first.createdAt);
         let dayHtml = '';
         if (day && day !== lastDay) {
           lastDay = day;
-          dayHtml = `<div class="inbox-day">${escapeHtml(formatDayLabel(item.createdAt))}</div>`;
+          dayHtml = `<div class="inbox-day">${escapeHtml(formatDayLabel(first.createdAt))}</div>`;
         }
-        if (item.kind === 'note') {
+        const parts = group.items
+          .map((item) => {
+            const body =
+              item.kind === 'note'
+                ? `<div class="inbox-msg-text">${escapeHtml(item.text)}</div>`
+                : messageBodyHtml(item);
+            return `<div class="inbox-msg-part">${body}</div>`;
+          })
+          .join('');
+        if (first.kind === 'note') {
           return `${dayHtml}<div class="inbox-msg note">
-            <div class="inbox-msg-avatar">${escapeHtml(initials(item.author))}</div>
+            ${avatarBox('inbox-msg-avatar', first.author, '')}
             <div class="inbox-msg-card">
               <div class="inbox-msg-head">
-                <strong>${escapeHtml(item.author)} · комментарий</strong>
-                <time>${escapeHtml(formatClock(item.createdAt))}</time>
+                <strong>${escapeHtml(first.author)} · комментарий</strong>
+                <time>${escapeHtml(formatClock(first.createdAt))}</time>
               </div>
-              <div class="inbox-msg-text">${escapeHtml(item.text)}</div>
+              ${parts}
             </div>
           </div>`;
         }
-        const side = item.direction === 'out' ? 'out' : 'in';
+        const side = first.direction === 'out' ? 'out' : 'in';
         return `${dayHtml}<div class="inbox-msg ${side}">
-          <div class="inbox-msg-avatar">${escapeHtml(initials(item.author))}</div>
+          ${avatarBox('inbox-msg-avatar', first.author, side === 'in' ? photo : '')}
           <div class="inbox-msg-card">
             <div class="inbox-msg-head">
-              <strong>${escapeHtml(item.author)}</strong>
-              <time>${escapeHtml(formatClock(item.createdAt))}</time>
+              <strong>${escapeHtml(first.author)}</strong>
+              <time>${escapeHtml(formatClock(first.createdAt))}</time>
             </div>
-            ${messageBodyHtml(item)}
+            ${parts}
           </div>
         </div>`;
       })
@@ -1336,7 +1409,7 @@
     if (els.meta) {
       els.meta.innerHTML = `
         <div class="inbox-meta-row">
-          <div class="inbox-meta-avatar">${escapeHtml(initials(buyerName))}</div>
+          ${avatarBox('inbox-meta-avatar', buyerName, buyerAvatarSrc(chat))}
           <div class="inbox-meta-text">
             <div class="inbox-meta-title">${
               mUrl
@@ -1382,11 +1455,13 @@
     }
 
     const timeline = buildTimeline(chat);
-    const signature = timeline.length
+    const photo = buyerAvatarSrc(chat);
+    requestBuyerAvatar(chat);
+    const signature = `${photo}|${timeline.length
       ? `${timeline.length}|${timeline
           .map((item) => `${item.text || ''}|${item.mediaKind || ''}|${item.voiceId || ''}|${item.mediaUrl || ''}|${item.mediaFileId || ''}`)
           .join('~')}`
-      : '0';
+      : '0'}`;
     if (state.timelineSig === signature && state.timelineChatId === chat.id) return;
     state.timelineSig = signature;
     state.timelineChatId = chat.id;
@@ -1396,7 +1471,7 @@
       els.messages.scrollHeight - els.messages.scrollTop - els.messages.clientHeight < 120;
 
     if (els.messages) {
-      els.messages.innerHTML = renderMessagesHtml(timeline);
+      els.messages.innerHTML = renderMessagesHtml(timeline, chat);
       if (nearBottom || !els.messages.dataset.ready) {
         els.messages.scrollTop = els.messages.scrollHeight;
         els.messages.dataset.ready = '1';

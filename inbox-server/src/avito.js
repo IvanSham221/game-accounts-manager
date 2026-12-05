@@ -137,6 +137,29 @@ async function getChatById(chatId) {
   return avitoFetch(`/messenger/v2/accounts/${userId()}/chats/${encodeURIComponent(chatId)}`);
 }
 
+function sizedImageUrl(images) {
+  if (!images || typeof images !== 'object') return '';
+  const entries = Object.entries(images).filter(
+    ([, url]) => typeof url === 'string' && /^https?:\/\//i.test(url)
+  );
+  entries.sort((a, b) => {
+    const area = (key) => {
+      const match = String(key).match(/(\d+)\s*x\s*(\d+)/i);
+      return match ? Number(match[1]) * Number(match[2]) : 0;
+    };
+    return area(b[0]) - area(a[0]);
+  });
+  return entries[0]?.[1] || '';
+}
+
+function buyerAvatarUrl(buyer) {
+  const profile = buyer?.public_user_profile || {};
+  const avatar = profile.avatar || buyer?.avatar || {};
+  const sized = sizedImageUrl(avatar.images || avatar.sizes);
+  if (sized) return sized;
+  return typeof avatar.default === 'string' && /^https?:\/\//i.test(avatar.default) ? avatar.default : '';
+}
+
 function extractItemMeta(chatPayload) {
   const chat = chatPayload?.chats?.[0] || chatPayload || {};
   const ctx = chat.context?.value || {};
@@ -154,7 +177,8 @@ function extractItemMeta(chatPayload) {
     itemUrl,
     itemImage: ctx.images?.main?.['140x105'] || '',
     buyerName: buyer.name || '',
-    buyerProfileUrl: buyer.public_user_profile?.url || ''
+    buyerProfileUrl: buyer.public_user_profile?.url || '',
+    buyerAvatar: buyerAvatarUrl(buyer)
   };
 }
 

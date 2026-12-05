@@ -62,6 +62,15 @@ async function setWebhook(url) {
   return callTelegram('setWebhook', body);
 }
 
+async function getProfilePhotoFileId(userId) {
+  const id = String(userId || '').trim();
+  if (!/^\d+$/.test(id)) return '';
+  const result = await callTelegram('getUserProfilePhotos', { user_id: Number(id), limit: 1 });
+  const sizes = Array.isArray(result?.photos?.[0]) ? result.photos[0] : [];
+  if (!sizes.length) return '';
+  return sizes[sizes.length - 1].file_id || '';
+}
+
 async function getFileStream(fileId) {
   const file = await callTelegram('getFile', { file_id: fileId });
   if (!file?.file_path) throw new Error('Файл Telegram не найден');
@@ -110,4 +119,4 @@ function parseUpdate(update) {
   };
 }
 
-module.exports = { sendMessage, sendPhoto, setWebhook, getFileStream, parseUpdate };
+module.exports = { sendMessage, sendPhoto, setWebhook, getFileStream, getProfilePhotoFileId, parseUpdate };

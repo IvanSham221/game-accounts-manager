@@ -62,7 +62,8 @@ app.post(`${BASE}/api/avito/webhook`, async (req, res) => {
         itemPrice: meta.itemPrice || '',
         itemImage: meta.itemImage || '',
         itemId: meta.itemId || '',
-        buyerProfileUrl: meta.buyerProfileUrl || ''
+        buyerProfileUrl: meta.buyerProfileUrl || '',
+        buyerAvatar: meta.buyerAvatar || ''
       });
     } catch (e) {
       console.warn('enrich soft fail', parsed.chatId, e.message);
@@ -81,7 +82,61 @@ app.post(`${BASE}/api/avito/webhook`, async (req, res) => {
   }
 });
 
-// Refresh listing title/url for one chat (or all missing)
+// Refresh listing title/url and the buyer avatar for one chat (or all missing)
+async function enrichChatRecord(id, chat) {
+  const current = chat || (await chats.getChat(id)) || { id };
+  const channel = current.channel || (String(id).startsWith('tg_') ? 'telegram' : 'avito');
+  const updatedAt = new Date().toISOString();
+  const patch = { updatedAt };
+  if (channel === 'telegram') {
+    const userId = String(current.telegramChatId || String(id).replace(/^tg_/, '')).trim();
+    if (!/^\d+$/.test(userId)) return false;
+    const fileId = await telegram.getProfilePhotoFileId(userId);
+    if (fileId) patch.buyerAvatarFileId = fileId;
+    else patch.avatarCheckedAt = updatedAt;
+  } else {
+    const meta = await avito.enrichChatMeta(id);
+    if (meta.itemId) patch.itemId = meta.itemId;
+    if (meta.itemTitle) patch.itemTitle = meta.itemTitle;
+    if (meta.itemUrl) patch.itemUrl = meta.itemUrl;
+    if (meta.itemPrice) patch.itemPrice = meta.itemPrice;
+    if (meta.itemImage) patch.itemImage = meta.itemImage;
+    if (meta.buyerName) patch.buyerName = meta.buyerName;
+    if (meta.buyerProfileUrl) patch.buyerProfileUrl = meta.buyerProfileUrl;
+    if (meta.buyerAvatar) patch.buyerAvatar = meta.buyerAvatar;
+    else patch.avatarCheckedAt = updatedAt;
+  }
+  await require('./firebase').update(`inboxChats/${chats.safeKey(id)}`, patch);
+  return Boolean(patch.buyerAvatar || patch.buyerAvatarFileId);
+}
+
+function startAvatarBackfill() {
+  setTimeout(async () => {
+    try {
+      const all = (await require('./firebase').get('inboxChats')) || {};
+      const ids = Object.keys(all).filter((id) => {
+        const chat = all[id] || {};
+        if (chat.status === 'closed') return false;
+        if (chat.buyerAvatar || chat.buyerAvatarFileId) return false;
+        const checked = new Date(chat.avatarCheckedAt || 0).getTime();
+        if (checked && Date.now() - checked < 12 * 60 * 60 * 1000) return false;
+        return true;
+      });
+      console.log('avatar backfill queued', ids.length);
+      for (const id of ids) {
+        try {
+          await enrichChatRecord(id, all[id]);
+        } catch (error) {
+          console.warn('avatar backfill', id, error.message);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      }
+    } catch (error) {
+      console.warn('avatar backfill failed', error.message);
+    }
+  }, 4000);
+}
+
 app.post(`${BASE}/api/inbox/enrich`, requireApiKey, async (req, res) => {
   try {
     const oneId = String(req.body?.chatId || '').trim();
@@ -92,19 +147,8 @@ app.post(`${BASE}/api/inbox/enrich`, requireApiKey, async (req, res) => {
     let updated = 0;
     for (const id of ids) {
       try {
-        const meta = await avito.enrichChatMeta(id);
-        if (!meta.itemTitle && !meta.itemUrl) continue;
-        await require('./firebase').update(`inboxChats/${chats.safeKey(id)}`, {
-          itemId: meta.itemId || null,
-          itemTitle: meta.itemTitle || null,
-          itemUrl: meta.itemUrl || null,
-          itemPrice: meta.itemPrice || null,
-          itemImage: meta.itemImage || null,
-          buyerName: meta.buyerName || all[id]?.buyerName || null,
-          buyerProfileUrl: meta.buyerProfileUrl || null,
-          updatedAt: new Date().toISOString()
-        });
-        updated += 1;
+        const gotAvatar = await enrichChatRecord(id, all[id]);
+        if (gotAvatar) updated += 1;
       } catch (e) {
         console.warn('enrich one fail', id, e.message);
       }
@@ -373,6 +417,14 @@ app.post(`${BASE}/api/telegram/webhook`, async (req, res) => {
   try {
     const parsed = telegram.parseUpdate(req.body);
     if (!parsed) return;
+    try {
+      const existing = await chats.getChat(parsed.chatId);
+      if (!existing?.buyerAvatarFileId && parsed.authorId) {
+        parsed.buyerAvatarFileId = await telegram.getProfilePhotoFileId(parsed.authorId);
+      }
+    } catch (error) {
+      console.warn('tg avatar', error.message);
+    }
     await chats.upsertIncomingMessage(parsed);
     console.log('Telegram msg saved', parsed.chatId, parsed.mediaKind || 'text');
   } catch (e) {
@@ -397,4 +449,5 @@ app.post(`${BASE}/api/telegram/subscribe`, requireApiKey, async (req, res) => {
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`pshub-inbox on :${PORT} base=${BASE || '/'}`);
   deliver.start();
+  startAvatarBackfill();
 });
