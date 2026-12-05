@@ -175,14 +175,19 @@
   }
 
   async function api(path, body) {
-    const res = await fetch(`${INBOX_API.replace(/\/$/, '')}${path}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Inbox-Key': INBOX_KEY
-      },
-      body: JSON.stringify(body || {})
-    });
+    let res;
+    try {
+      res = await fetch(`${INBOX_API.replace(/\/$/, '')}${path}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Inbox-Key': INBOX_KEY
+        },
+        body: JSON.stringify(body || {})
+      });
+    } catch (_) {
+      throw new Error('Сервер чатов не принял запрос. Обнови страницу и отправь фото ещё раз');
+    }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.message || `Ошибка ${res.status}`);
     return data;
@@ -1622,6 +1627,42 @@
     });
   }
 
+  function canvasBlob(canvas, type, quality) {
+    return new Promise((resolve) => canvas.toBlob(resolve, type, quality));
+  }
+
+  async function shrinkForUpload(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('Браузер не открыл это фото. Сохрани его как JPEG'));
+        el.src = url;
+      });
+      let edge = 1600;
+      let quality = 0.82;
+      let blob = null;
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        const srcW = img.naturalWidth || img.width || 1;
+        const srcH = img.naturalHeight || img.height || 1;
+        const scale = Math.min(1, edge / Math.max(srcW, srcH));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(srcW * scale));
+        canvas.height = Math.max(1, Math.round(srcH * scale));
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        blob = await canvasBlob(canvas, 'image/jpeg', quality);
+        if (blob && blob.size <= 520000) break;
+        edge = Math.round(edge * 0.75);
+        quality = Math.max(0.5, quality - 0.12);
+      }
+      if (!blob || blob.size > 700000) throw new Error('Фото слишком большое даже после сжатия');
+      return blob;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
   async function ensureClaimed(chatId) {
     const id = chatId || state.selectedId;
     const chat = state.chats[id];
@@ -1656,13 +1697,14 @@
       } else if (image) {
         await ensureClaimed(state.selectedId);
         const m = me();
-        const imageBase64 = await fileToBase64(image);
+        const packed = await shrinkForUpload(image);
+        const imageBase64 = await fileToBase64(packed);
         const result = await api('/api/inbox/reply-image', {
           chatId: state.selectedId,
           text,
           imageBase64,
-          mime: image.type || 'image/jpeg',
-          filename: image.name || 'photo.jpg',
+          mime: 'image/jpeg',
+          filename: 'photo.jpg',
           managerId: m.id,
           managerName: m.name,
           managerRole: m.role
