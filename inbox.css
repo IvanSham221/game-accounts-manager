@@ -333,17 +333,6 @@ body.dark-theme .inbox-col-head {
   box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.08);
 }
 
-.inbox-item.active::before {
-  content: '';
-  position: absolute;
-  left: 4px;
-  top: 12px;
-  bottom: 12px;
-  width: 3px;
-  border-radius: 999px;
-  background: linear-gradient(180deg, var(--ib-accent), var(--ib-accent-2));
-}
-
 .inbox-avatar {
   width: 44px;
   height: 44px;
