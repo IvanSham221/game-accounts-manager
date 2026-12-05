@@ -1722,7 +1722,7 @@
     const sortFn = (a, b) =>
       (Number(b.count) || 0) - (Number(a.count) || 0) ||
       String(a.text).length - String(b.text).length;
-    return starts.sort(sortFn).slice(0, 5);
+    return starts.sort(sortFn).slice(0, 5).reverse();
   }
 
   function hideSuggest() {
@@ -1760,7 +1760,7 @@
     }
     const q = els.composeText?.value || '';
     state.suggestHits = filterSuggestHits(q);
-    state.suggestIndex = state.suggestHits.length ? 0 : -1;
+    state.suggestIndex = -1;
     renderSuggest();
   }
 
@@ -2232,14 +2232,17 @@
     const open = state.suggestHits.length > 0 && !els.suggest?.classList.contains('hidden');
     if (open && e.key === 'ArrowDown') {
       e.preventDefault();
-      state.suggestIndex = (state.suggestIndex + 1) % state.suggestHits.length;
+      state.suggestIndex =
+        state.suggestIndex < 0 ? 0 : (state.suggestIndex + 1) % state.suggestHits.length;
       renderSuggest();
       return;
     }
     if (open && e.key === 'ArrowUp') {
       e.preventDefault();
       state.suggestIndex =
-        (state.suggestIndex - 1 + state.suggestHits.length) % state.suggestHits.length;
+        state.suggestIndex < 0
+          ? state.suggestHits.length - 1
+          : (state.suggestIndex - 1 + state.suggestHits.length) % state.suggestHits.length;
       renderSuggest();
       return;
     }
@@ -2248,13 +2251,14 @@
       hideSuggest();
       return;
     }
-    if (open && (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) && state.suggestIndex >= 0) {
+    if (open && e.key === 'Tab' && state.suggestIndex >= 0) {
       e.preventDefault();
       applySuggest(state.suggestIndex);
       return;
     }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
+      hideSuggest();
       composeSubmit();
     }
   });
