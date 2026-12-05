@@ -732,20 +732,131 @@
       </div>`;
   }
 
-  function matchGames(query) {
-    const q = String(query || '').trim().toLowerCase();
+  function foldGameText(value) {
+    return String(value || '')
+      .toLowerCase()
+      .replace(/ё/g, 'е')
+      .replace(/['’]/g, '');
+  }
+
+  function gameTokens(value) {
+    return foldGameText(value)
+      .split(/[^a-zа-я0-9]+/)
+      .filter(Boolean);
+  }
+
+  const GAME_ALIAS_GROUPS = [
+    ['gta', 'гта', 'grand theft auto'],
+    ['rdr', 'рдр', 'red dead'],
+    ['mk', 'мк', 'мортал', 'mortal kombat'],
+    ['fifa', 'фифа', 'fc'],
+    ['cod', 'код', 'call of duty'],
+    ['tlou', 'last of us'],
+    ['gow', 'god of war'],
+    ['spider', 'спайдер', 'человек паук', 'spider man']
+  ];
+
+  function aliasHitsName(name, alias) {
+    const a = foldGameText(alias);
+    if (!a) return false;
+    if (a.length <= 3) return gameTokens(name).includes(a);
+    return foldGameText(name).includes(a);
+  }
+
+  function gameSearchNeedles(name) {
+    const needles = new Set([foldGameText(name)]);
+    GAME_ALIAS_GROUPS.forEach((group) => {
+      if (!group.some((alias) => aliasHitsName(name, alias))) return;
+      group.forEach((alias) => needles.add(foldGameText(alias)));
+    });
+    return [...needles];
+  }
+
+  function clientGameBoost(game, chat) {
+    const title = foldGameText(chat?.itemTitle || '');
+    const name = foldGameText(game?.name || '');
+    const words = gameTokens(name);
+    if (!title || !name || !words.length) return 0;
+    if (title.includes(name)) return 700;
+    const hits = words.filter((word) => title.includes(word)).length;
+    if (hits === words.length) return 640;
+    if (hits >= 2) return 220;
+    return 0;
+  }
+
+  function queryMatchesNeedle(needle, query, qTokens) {
+    if (!query || !needle) return 0;
+    const nTokens = gameTokens(needle);
+    if (needle === query) return 1000;
+    if (needle.startsWith(query)) return 820 - Math.min(needle.length, 40);
+    if (
+      qTokens.length > 1 &&
+      qTokens.every((token) => nTokens.some((word) => word === token || word.startsWith(token)))
+    ) {
+      const exact = qTokens.filter((token) => nTokens.includes(token)).length;
+      return 700 + exact * 20 - Math.min(nTokens.length, 12);
+    }
+    let score = 0;
+    let matched = 0;
+    qTokens.forEach((token) => {
+      if (nTokens.includes(token)) {
+        score += 140;
+        matched += 1;
+      } else if (nTokens.some((word) => word.startsWith(token))) {
+        score += token.length >= 2 ? 90 : 50;
+        matched += 1;
+      } else if (token.length >= 3 && needle.includes(token)) {
+        score += 30;
+        matched += 1;
+      }
+    });
+    if (matched < qTokens.length) return 0;
+    return score;
+  }
+
+  function matchGames(query, chat) {
+    const q = foldGameText(query).trim();
+    const qTokens = gameTokens(q);
     const list = gamesList();
-    if (!q) return list.slice(0, 8);
+    const linkedNames = new Set(
+      getLinkedAccountEntries(chat).map((entry) => foldGameText(entry.gameName))
+    );
+    if (!q) {
+      const boosted = list
+        .map((game) => ({
+          game,
+          score:
+            clientGameBoost(game, chat) +
+            (linkedNames.has(foldGameText(game.name)) ? 80 : 0)
+        }))
+        .filter((row) => row.score > 0)
+        .sort((a, b) => b.score - a.score);
+      const seen = new Set(boosted.map((row) => String(row.game.id)));
+      const rest = list.filter((game) => !seen.has(String(game.id)));
+      return boosted
+        .map((row) => row.game)
+        .concat(rest)
+        .slice(0, 8);
+    }
     return list
-      .filter((g) => String(g.name || '').toLowerCase().includes(q))
-      .sort((a, b) => {
-        const an = String(a.name || '').toLowerCase();
-        const bn = String(b.name || '').toLowerCase();
-        const as = an.startsWith(q) ? 0 : 1;
-        const bs = bn.startsWith(q) ? 0 : 1;
-        return as - bs || an.localeCompare(bn);
+      .map((game) => {
+        const name = foldGameText(game.name || '');
+        let score = 0;
+        gameSearchNeedles(game.name).forEach((needle) => {
+          score = Math.max(score, queryMatchesNeedle(needle, q, qTokens));
+        });
+        if (!score) return null;
+        score += clientGameBoost(game, chat);
+        if (linkedNames.has(name)) score += 40;
+        return { game, score, name };
       })
-      .slice(0, 10);
+      .filter(Boolean)
+      .sort(
+        (a, b) =>
+          b.score - a.score || a.name.length - b.name.length || a.name.localeCompare(b.name, 'ru')
+      )
+      .slice(0, 10)
+      .map((row) => row.game);
   }
 
   function guessGameFromChat(chat) {
@@ -882,7 +993,7 @@
     state.accountQuery = query;
     try {
       await Promise.all([ensureGamesLoaded(), ensureAccountsLoaded()]);
-      state.gameHits = matchGames(query);
+      state.gameHits = matchGames(query, selectedChat());
       renderGameDropdown(state.gameHits);
     } catch (e) {
       toast(e.message || 'Не удалось загрузить игры', 'error');
