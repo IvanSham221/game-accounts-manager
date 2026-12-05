@@ -1728,3 +1728,256 @@ body.dark-theme .inbox-thread-head {
     transition: none !important;
   }
 }
+
+/* Плотнее, как рабочий мессенджер: те же блоки, меньше воздуха. */
+@media (min-width: 981px) {
+  .inbox-shell {
+    grid-template-columns: minmax(248px, 286px) minmax(0, 1fr) minmax(236px, 268px);
+    gap: 8px;
+    padding: 8px;
+  }
+}
+
+.inbox-col {
+  border-radius: 14px;
+}
+
+.inbox-col-head {
+  padding: 10px 10px 8px;
+}
+
+.inbox-col-title-row {
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.inbox-col-title-row h1 {
+  font-size: 1.02rem !important;
+}
+
+.inbox-menu-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+}
+
+.inbox-tabs {
+  margin-bottom: 8px;
+  border-radius: 10px;
+}
+
+.inbox-tab {
+  padding: 5px 4px;
+  font-size: 0.74rem;
+  border-radius: 8px;
+}
+
+.inbox-search-input {
+  padding: 7px 10px 7px 32px;
+  font-size: 0.8rem;
+  border-radius: 10px;
+  background-position: 10px 50%;
+}
+
+.inbox-list {
+  padding: 4px;
+}
+
+.inbox-item {
+  grid-template-columns: 32px 1fr;
+  gap: 8px;
+  padding: 6px 8px;
+  margin-bottom: 2px;
+  border-radius: 10px;
+}
+
+.inbox-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  font-size: 0.68rem;
+}
+
+.inbox-item-top strong {
+  font-size: 0.8rem;
+}
+
+.inbox-item-sub {
+  font-size: 0.68rem;
+  margin-top: 1px;
+}
+
+.inbox-item-msg {
+  margin-top: 1px;
+  font-size: 0.74rem;
+  line-height: 1.25;
+}
+
+.inbox-thread-head {
+  gap: 8px;
+  padding: 8px 10px;
+  min-height: 0;
+}
+
+.inbox-back,
+.inbox-icon-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+}
+
+.inbox-meta-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+}
+
+.inbox-meta-row {
+  gap: 8px;
+}
+
+.inbox-meta-title {
+  font-size: 0.88rem;
+}
+
+.inbox-meta-sub {
+  margin-top: 1px;
+  font-size: 0.72rem;
+}
+
+.inbox-chip-btn {
+  padding: 5px 8px;
+  font-size: 0.72rem;
+  border-radius: 8px;
+}
+
+.inbox-messages {
+  padding: 10px 12px 12px;
+  gap: 6px;
+}
+
+.inbox-msg {
+  grid-template-columns: 26px 1fr;
+  gap: 7px;
+}
+
+.inbox-msg-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  font-size: 0.62rem;
+}
+
+.inbox-msg-card {
+  padding: 0 0 0 8px;
+}
+
+.inbox-msg-head {
+  margin-bottom: 1px;
+  gap: 6px;
+}
+
+.inbox-msg-head strong {
+  font-size: 0.76rem;
+}
+
+.inbox-msg-text {
+  font-size: 0.82rem;
+  line-height: 1.35;
+}
+
+.inbox-day {
+  padding: 2px 8px;
+  margin: 0;
+}
+
+.inbox-claim-bar {
+  padding: 8px 10px;
+}
+
+.inbox-claim-btn {
+  padding: 9px 12px;
+  font-size: 0.84rem;
+  border-radius: 10px;
+}
+
+.inbox-composer {
+  padding: 8px 10px 10px;
+}
+
+.inbox-mode-tabs {
+  margin-bottom: 6px;
+}
+
+.inbox-mode {
+  padding: 4px 9px;
+  font-size: 0.72rem;
+}
+
+.inbox-compose-box {
+  border-radius: 12px;
+}
+
+.inbox-compose-box textarea {
+  min-height: 38px;
+  padding: 8px 10px 2px;
+  font-size: 0.84rem;
+  line-height: 1.35;
+}
+
+.inbox-attach,
+.inbox-send {
+  padding: 6px 10px;
+  font-size: 0.74rem;
+}
+
+.inbox-info-body {
+  padding: 12px 12px 14px;
+  gap: 8px;
+}
+
+.inbox-info-profile {
+  padding: 2px 0 4px;
+}
+
+.inbox-info-avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  margin-bottom: 6px;
+  font-size: 0.95rem;
+}
+
+.inbox-info-name {
+  font-size: 0.95rem;
+}
+
+.inbox-info-block {
+  padding: 10px;
+  border-radius: 12px;
+}
+
+.inbox-info-block-title {
+  margin-bottom: 6px;
+}
+
+.inbox-info-row {
+  padding: 5px 0;
+  font-size: 0.78rem;
+}
+
+.inbox-account-search {
+  padding: 7px 10px;
+  font-size: 0.78rem;
+  border-radius: 10px;
+}
+
+.inbox-mini-card {
+  padding: 8px;
+  border-radius: 12px;
+}
+
+.inbox-mini-head {
+  margin-bottom: 6px;
+  gap: 8px;
+}
