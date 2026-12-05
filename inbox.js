@@ -1214,8 +1214,8 @@
     const isClosed = chat.status === 'closed';
     const isAdmin = m.role === 'admin';
     const isAssigned = chat.status === 'assigned';
-    const canWrite = isMine || isOpen || (isAdmin && isAssigned);
-    const canClaim = (isOpen || isClosed) && !canWrite;
+    const canWrite = isMine || (isAdmin && isAssigned);
+    const canClaim = isOpen || isClosed;
     const buyerName = chat.buyerName || 'Покупатель';
     const mUrl = messengerUrl(chat);
     const channelBits = [channelName(chat)];
@@ -1255,8 +1255,8 @@
       }
     }
     els.composer?.classList.toggle('hidden', !canWrite);
-    els.btnRelease?.classList.toggle('hidden', !(isMine || isAdmin));
-    els.btnClose?.classList.toggle('hidden', !(isMine || isAdmin));
+    els.btnRelease?.classList.toggle('hidden', !canWrite);
+    els.btnClose?.classList.toggle('hidden', !canWrite);
     els.btnRead?.classList.toggle('hidden', !(canWrite || isClosed));
 
     if (canWrite) {
@@ -1663,22 +1663,13 @@
     }
   }
 
-  async function ensureClaimed(chatId) {
+  function ensureMine(chatId) {
     const id = chatId || state.selectedId;
     const chat = state.chats[id];
     const m = me();
     if (!id) throw new Error('Диалог не выбран');
-    if (chat?.status === 'assigned' && chat.assigneeId === m.id) return;
-    if (chat?.status === 'assigned' && chat.assigneeId && chat.assigneeId !== m.id) {
-      if (m.role === 'admin') return;
-      throw new Error(`Уже принял: ${chat.assigneeName || 'другой менеджер'}`);
-    }
-    await api('/api/inbox/claim', {
-      chatId: id,
-      managerId: m.id,
-      managerName: m.name,
-      managerRole: m.role
-    });
+    if (chat?.status === 'assigned' && (chat.assigneeId === m.id || m.role === 'admin')) return;
+    throw new Error('Сначала примите диалог');
   }
 
   async function composeSubmit() {
@@ -1695,7 +1686,7 @@
         }
         await addInternalNote(text);
       } else if (image) {
-        await ensureClaimed(state.selectedId);
+        ensureMine(state.selectedId);
         const m = me();
         const packed = await shrinkForUpload(image);
         const imageBase64 = await fileToBase64(packed);
@@ -1715,7 +1706,7 @@
         renderThread();
         toast(result.textError ? 'Фото ушло, подпись нет' : 'Фото отправлено', result.textError ? 'warning' : 'success');
       } else {
-        await ensureClaimed(state.selectedId);
+        ensureMine(state.selectedId);
         const m = me();
         await api('/api/inbox/reply', {
           chatId: state.selectedId,
@@ -2095,7 +2086,7 @@
   window.inboxReply = async function inboxReply(text, chatId) {
     const id = chatId || state.selectedId;
     if (!id) throw new Error('Нет выбранного диалога');
-    await ensureClaimed(id);
+    ensureMine(id);
     const m = me();
     return api('/api/inbox/reply', {
       chatId: id,
