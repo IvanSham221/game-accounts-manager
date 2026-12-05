@@ -57,6 +57,7 @@
     claimBar: document.getElementById('inboxClaimBar'),
     claimHint: document.getElementById('inboxClaimHint'),
     btnClaim: document.getElementById('inboxClaim'),
+    btnPin: document.getElementById('inboxPin'),
     btnRelease: document.getElementById('inboxRelease'),
     btnClose: document.getElementById('inboxClose'),
     btnRead: document.getElementById('inboxRead'),
@@ -228,7 +229,17 @@
           .toLowerCase();
         return hay.includes(q);
       })
-      .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+      .sort((a, b) => {
+        if (state.tab === 'mine') {
+          const ap = a.pinnedAt ? 1 : 0;
+          const bp = b.pinnedAt ? 1 : 0;
+          if (ap !== bp) return bp - ap;
+          if (ap && bp && a.pinnedAt !== b.pinnedAt) {
+            return String(b.pinnedAt).localeCompare(String(a.pinnedAt));
+          }
+        }
+        return String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
+      });
   }
 
   function syncMobilePane() {
@@ -434,13 +445,20 @@
             : c.itemPrice
               ? `<div class="inbox-item-sub">${escapeHtml(c.itemPrice)}</div>`
               : '';
+        const pin =
+          state.tab === 'mine'
+            ? `<span class="inbox-pin${c.pinnedAt ? ' is-on' : ''}" data-pin="${escapeHtml(
+                String(c.id)
+              )}" title="${c.pinnedAt ? 'Открепить' : 'Закрепить'}" role="button"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M14 4v5l2 2v2h-3v7l-1 1-1-1v-7H8v-2l2-2V4h4z"/></svg></span>`
+            : '';
+        const pinnedCls = state.tab === 'mine' && c.pinnedAt ? ' is-pinned' : '';
         return `
-        <button type="button" class="inbox-item${active}${unreadCls}" data-id="${escapeHtml(c.id)}">
+        <button type="button" class="inbox-item${active}${unreadCls}${pinnedCls}" data-id="${escapeHtml(c.id)}">
           ${avatarBox('inbox-avatar', buyer, buyerAvatarSrc(c))}
           <div class="inbox-item-body">
             <div class="inbox-item-top">
               <strong>${escapeHtml(title)}</strong>
-              <span>${unread}${when ? `<span class="inbox-list-time">${escapeHtml(when)}</span>` : ''}</span>
+              <span>${pin}${unread}${when ? `<span class="inbox-list-time">${escapeHtml(when)}</span>` : ''}</span>
             </div>
             ${sub}
             <div class="inbox-item-msg">${escapeHtml(previewText(c))}</div>
@@ -1439,6 +1457,12 @@
       }
     }
     els.composer?.classList.toggle('hidden', !canWrite);
+    els.btnPin?.classList.toggle('hidden', !isMine);
+    if (els.btnPin) {
+      const pinned = Boolean(chat.pinnedAt);
+      els.btnPin.textContent = pinned ? 'Открепить' : 'Закрепить';
+      els.btnPin.classList.toggle('is-on', pinned);
+    }
     els.btnRelease?.classList.toggle('hidden', !canWrite);
     els.btnClose?.classList.toggle('hidden', !canWrite);
     els.btnRead?.classList.toggle('hidden', !(canWrite || isClosed));
@@ -1993,9 +2017,34 @@
   });
 
   els.list?.addEventListener('click', (e) => {
+    const pin = e.target.closest('[data-pin]');
+    if (pin) {
+      e.preventDefault();
+      e.stopPropagation();
+      togglePin(pin.dataset.pin);
+      return;
+    }
     const btn = e.target.closest('[data-id]');
     if (!btn) return;
     selectChat(btn.dataset.id);
+  });
+
+  async function togglePin(chatId) {
+    try {
+      const chat = state.chats[chatId];
+      const m = me();
+      if (!chat || chat.status !== 'assigned' || chat.assigneeId !== m.id) return;
+      await saveChatPatch(chat.id, { pinnedAt: chat.pinnedAt ? null : new Date().toISOString() });
+      renderList();
+      if (state.selectedId === chat.id) renderThread();
+    } catch (e) {
+      toast(e.message || 'Не удалось закрепить', 'error');
+    }
+  }
+
+  els.btnPin?.addEventListener('click', () => {
+    const chat = selectedChat();
+    if (chat?.id) togglePin(chat.id);
   });
 
   els.btnClaim?.addEventListener('click', async () => {
@@ -2017,7 +2066,8 @@
         updatedAt: now,
         closedAt: null,
         closedBy: null,
-        closedByName: null
+        closedByName: null,
+        pinnedAt: null
       });
       state.tab = 'mine';
       els.tabs.querySelectorAll('[data-tab]').forEach((b) =>
@@ -2046,6 +2096,7 @@
         assigneeId: null,
         assigneeName: null,
         claimedAt: null,
+        pinnedAt: null,
         updatedAt: now
       });
       state.tab = 'incoming';
@@ -2082,6 +2133,7 @@
         closedAt: now,
         closedBy: m.id,
         closedByName: m.name || m.id,
+        pinnedAt: null,
         updatedAt: now,
         unread: 0
       });
