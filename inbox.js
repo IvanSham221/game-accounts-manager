@@ -868,6 +868,11 @@
           : null;
       const sold = !!saleInfo;
       const held = !!hold;
+      const inCart =
+        !sold &&
+        !held &&
+        typeof isInCart === 'function' &&
+        isInCart(account.id, positionType, i);
       const dateStr = sold ? formatCompactSaleDate(saleInfo) : '';
       const holdText = held && typeof holdLabel === 'function' ? holdLabel(hold) : held ? 'ждёт' : '';
       const tip = sold
@@ -876,8 +881,18 @@
           }`
         : held
           ? `Ждёт оплату · ${holdText}`
-          : 'Продать и отправить клиенту';
+          : inCart
+            ? 'В корзине. Плюс снимет'
+            : 'Продать и отправить клиенту';
       const action = sold ? 'view' : held ? 'hold' : 'sell';
+      const cartBtn =
+        !sold && !held
+          ? `<button type="button" class="inbox-mini-cart${inCart ? ' is-on' : ''}" data-cart-slot="1" data-account-id="${escapeHtml(
+              String(account.id)
+            )}" data-pos-type="${escapeHtml(positionType)}" data-pos-index="${i}" title="${
+              inCart ? 'Убрать из корзины' : 'В корзину'
+            }">+</button>`
+          : '';
       const holdMark =
         held && hold.expiresAt
           ? `<span class="inbox-mini-slot-date is-hold" data-hold-until="${Number(
@@ -898,6 +913,7 @@
           </button>
           ${dateStr ? `<span class="inbox-mini-slot-date">${escapeHtml(dateStr)}</span>` : ''}
           ${holdMark}
+          ${cartBtn}
         </span>`
       );
     }
@@ -962,8 +978,8 @@
           }
           ${!ps4 && !ps5 ? `<div class="inbox-mini-empty">Нет посадок</div>` : ''}
         </div>
-        <div class="inbox-mini-hint">Клик по слоту — продажа ${
-          linked || alreadyLinked ? '+ автоотправка в чат' : ''
+        <div class="inbox-mini-hint">Клик по слоту — продажа. Плюс — в корзину${
+          linked || alreadyLinked ? '. Автоотправка в чат' : ''
         }</div>
         <div class="inbox-mini-actions">${actions}</div>
       </div>`;
@@ -1395,6 +1411,44 @@
       return;
     }
     startInboxSale(accountId, positionType, positionIndex);
+  }
+
+  function addInboxSlotToCart(btn) {
+    const chat = selectedChat();
+    const m = me();
+    const canWrite =
+      (chat?.status === 'assigned' && idsEqual(chat.assigneeId, m.id)) || m.role === 'admin';
+    if (!canWrite) {
+      toast('Сначала прими диалог в «Мои»', 'warning');
+      return;
+    }
+    if (typeof toggleCartPosition !== 'function') {
+      toast('Корзина недоступна', 'error');
+      return;
+    }
+    const account = accountsList().find((item) => idsEqual(item.id, btn.dataset.accountId));
+    if (!account) {
+      toast('Аккаунт не найден', 'error');
+      return;
+    }
+    const positionType = btn.dataset.posType;
+    const positionIndex = Number(btn.dataset.posIndex);
+    const positionName =
+      typeof getPositionName === 'function' ? getPositionName(positionType) : positionType;
+    toggleCartPosition(account.id, positionType, positionIndex, positionName);
+  }
+
+  function prepareInboxCart() {
+    const chat = selectedChat();
+    if (!chat || !state.selectedId) return;
+    const channel = chat.channel === 'telegram' ? 'telegram' : 'avito';
+    window.inboxSaleContext = {
+      chatId: state.selectedId,
+      autoSend: true,
+      linkAccount: true,
+      chatLink: chatDeepLink(state.selectedId),
+      marketplaceLock: channel
+    };
   }
 
   function syncComposeMode() {
@@ -2684,6 +2738,13 @@
   });
 
   function onAccountPanelClick(e) {
+    const cart = e.target.closest('[data-cart-slot]');
+    if (cart) {
+      e.preventDefault();
+      e.stopPropagation();
+      addInboxSlotToCart(cart);
+      return;
+    }
     const slot = e.target.closest('[data-slot-action]');
     if (slot) {
       e.preventDefault();
@@ -2928,6 +2989,8 @@
     });
   };
 
+  window.inboxPrepareCart = prepareInboxCart;
+
   window.inboxMarkDealDone = markDealDone;
 
   window.inboxLinkAccount = linkAccountToChat;
@@ -2936,6 +2999,7 @@
     const chat = selectedChat();
     if (!chat) return;
     renderAccountPanel(chat);
+    if (state.accountHits.length) renderMiniResults(state.accountHits);
   };
 
   window.inboxRefreshAccountPanel = async function inboxRefreshAccountPanel() {

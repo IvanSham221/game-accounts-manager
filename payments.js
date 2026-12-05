@@ -342,6 +342,11 @@ async function startPlategaCart(ctx) {
             saleId: '',
             dismissed: false
         };
+        const inbox = window.inboxSaleContext;
+        if (inbox?.chatId) {
+            hold.inboxChatId = String(inbox.chatId);
+            hold.inboxLinkAccount = inbox.linkAccount !== false;
+        }
         let reserved = false;
         try {
             const ref = firebase.database().ref('paymentHolds/' + hold.id);

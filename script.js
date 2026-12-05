@@ -11081,6 +11081,7 @@ function updateCartUI() {
     } else {
         cart.classList.remove('visible');
     }
+    if (typeof window.inboxPaintHolds === 'function') window.inboxPaintHolds();
 }
 
 // ============================================================
@@ -11091,8 +11092,12 @@ function openMassSaleModal() {
         showNotification('Корзина пуста', 'info');
         return;
     }
+    if (typeof window.inboxPrepareCart === 'function') window.inboxPrepareCart();
 
     const moscowTime = getSimpleMoscowDateTime();
+    const chatNote = window.inboxSaleContext && window.inboxSaleContext.chatLink
+        ? attrText(window.inboxSaleContext.chatLink)
+        : '';
     const itemsHTML = massSaleCart.map((item, index) => `
         <div class="mass-line">
             <div class="mass-line-info">
@@ -11138,7 +11143,7 @@ function openMassSaleModal() {
             <p id="massSaleCommission" class="sale-sheet-fee" style="display:none;">К получению <b id="massSaleFinalAmount">0 ₽</b> · комиссия <span id="massSaleCommissionAmount">0 ₽</span></p>
             <label class="sale-field">
                 <span>Ссылка</span>
-                <input type="text" id="massSaleNotes" placeholder="На клиента">
+                <input type="text" id="massSaleNotes" value="${chatNote}" placeholder="На клиента">
             </label>
             <details class="sale-sheet-more">
                 <summary>Дата</summary>
@@ -11164,10 +11169,17 @@ function syncMassPayment() {
     const market = document.getElementById('massSaleMarketplace');
     const button = document.getElementById('massSaleConfirmBtn');
     if (!pay || !market) return;
+    const lock = typeof inboxMarketplaceLock === 'function' ? inboxMarketplaceLock() : '';
+    if (lock && pay.value === 'funpay') pay.value = 'platega';
     const keep = market.value === 'telegram' ? 'telegram' : 'avito';
     if (pay.value === 'funpay') {
         market.innerHTML = '<option value="funpay">Funpay</option>';
         market.value = 'funpay';
+        market.disabled = true;
+    } else if (lock) {
+        const label = lock === 'avito' ? 'Avito' : 'Telegram';
+        market.innerHTML = `<option value="${lock}">${label}</option>`;
+        market.value = lock;
         market.disabled = true;
     } else {
         market.innerHTML = '<option value="avito">Avito</option><option value="telegram">Telegram</option>';
@@ -11439,6 +11451,42 @@ async function massSlotsTaken() {
     return null;
 }
 
+async function deliverMassPacketToInbox(soldPositions, marketplace, chatId) {
+    const messages = soldPositions.map((item) => `Игра: ${item.gameName}
+Логин PSN: ${item.psnLogin}
+Пароль PSN: ${item.psnPassword || 'Не указан'}
+Код аутентификации PSN: ${item.psnCode}`);
+    const types = [];
+    soldPositions.forEach((item) => {
+        if (item.positionType && !types.includes(item.positionType)) types.push(item.positionType);
+    });
+    types.forEach((type) => {
+        const instruction = (typeof POSITION_INSTRUCTIONS !== 'undefined' && POSITION_INSTRUCTIONS[type]) || '';
+        const rules = String(type).includes('p2') ? RULES_P2 : RULES_P3;
+        if (instruction) messages.push(instruction);
+        if (rules) messages.push(rules);
+    });
+    if ((marketplace === 'telegram' || marketplace === 'avito') && typeof reviewTextForMarketplace === 'function') {
+        const review = reviewTextForMarketplace(marketplace);
+        if (review) messages.push(review);
+    }
+    for (const text of messages) {
+        await window.inboxReply(text, chatId);
+        await sleepMs(700);
+    }
+    if (typeof window.inboxLinkAccount === 'function') {
+        const seen = new Set();
+        for (const item of soldPositions) {
+            const id = item.accountId;
+            if (id == null || seen.has(String(id))) continue;
+            seen.add(String(id));
+            try {
+                await window.inboxLinkAccount(id, chatId);
+            } catch (_) {}
+        }
+    }
+}
+
 async function confirmMassSale() {
     if (window.__massSaving) return;
     const totalInput = document.getElementById('massSaleTotalPrice');
@@ -11451,7 +11499,9 @@ async function confirmMassSale() {
 
     const paymentMethod = paySelect ? paySelect.value : '';
     let marketplace = marketplaceSelect.value;
-    if (paymentMethod === 'funpay') marketplace = 'funpay';
+    const lock = typeof inboxMarketplaceLock === 'function' ? inboxMarketplaceLock() : '';
+    if (paymentMethod === 'funpay' && !lock) marketplace = 'funpay';
+    if (lock) marketplace = lock;
     const total = parseFloat(totalInput.value);
     const saleDate = dateInput ? dateInput.value : '';
     const saleTime = timeInput ? timeInput.value : '';
@@ -11518,6 +11568,7 @@ async function confirmMassSale() {
             return;
         }
         const linked = await window.startPlategaCart({ items, marketplace, notes });
+        if (linked) window.inboxSaleContext = null;
         window.__massSaving = false;
         if (linked) {
             massSaleCart = [];
@@ -11600,6 +11651,7 @@ async function confirmMassSale() {
         
         // Данные для клиента
         soldPositions.push({
+            accountId: account.id,
             gameName: account.gameName,
             positionType: item.positionType,
             positionName: item.positionName,
@@ -11659,7 +11711,26 @@ async function confirmMassSale() {
         updateCartUI();
         refreshSearchResults();
         window.__massSaving = false;
-        showCustomerDataModal(soldPositions, marketplace);
+        const inboxCtx = window.inboxSaleContext;
+        window.inboxSaleContext = null;
+        if (inboxCtx?.chatId && inboxCtx.autoSend && typeof window.inboxReply === 'function') {
+            try {
+                await deliverMassPacketToInbox(soldPositions, marketplace, inboxCtx.chatId);
+                if (typeof window.inboxMarkDealDone === 'function') {
+                    window.inboxMarkDealDone(inboxCtx.chatId, `mass:${timestamp}`).catch(() => {});
+                }
+                showNotification('Продажа оформлена, пакет отправлен в чат', 'success');
+                if (typeof closeSaleModal === 'function') closeSaleModal();
+            } catch (sendErr) {
+                showNotification(
+                    `Продажа сохранена, автоотправка не удалась: ${sendErr.message || sendErr}`,
+                    'warning'
+                );
+                showCustomerDataModal(soldPositions, marketplace);
+            }
+        } else {
+            showCustomerDataModal(soldPositions, marketplace);
+        }
         
     } catch (error) {
         console.error('❌ Ошибка массовой продажи:', error);
