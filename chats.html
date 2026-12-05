@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Чаты - Менеджер игровых аккаунтов</title>
   <link rel="stylesheet" href="style.css?v=20261205in" />
-  <link rel="stylesheet" href="inbox.css?v=20261206emoji" />
+  <link rel="stylesheet" href="inbox.css?v=20261206list" />
 </head>
 <body class="inbox-body">
   <div id="mobileMenu" class="mobile-menu">
@@ -126,19 +126,21 @@
           <div class="inbox-compose-wrap">
             <div class="inbox-suggest hidden" id="inboxSuggest" role="listbox" aria-label="Быстрые ответы"></div>
             <div class="inbox-emoji hidden" id="inboxEmoji">
-              <div class="inbox-emoji-cats" id="inboxEmojiCats"></div>
               <input type="search" id="inboxEmojiSearch" class="inbox-emoji-search" placeholder="Поиск" autocomplete="off" />
-              <div class="inbox-emoji-label" id="inboxEmojiLabel"></div>
               <div class="inbox-emoji-grid" id="inboxEmojiGrid"></div>
             </div>
             <div class="inbox-compose-box">
               <div class="inbox-photo-preview hidden" id="inboxPhotoPreview"></div>
               <textarea id="inboxComposeText" rows="2" placeholder="Введите ваше сообщение" autocomplete="off"></textarea>
               <div class="inbox-compose-bar">
-                <button type="button" class="inbox-attach" id="inboxAttach" title="Прикрепить фото">Фото</button>
-                <button type="button" class="inbox-emoji-btn" id="inboxEmojiBtn" title="Смайлики" aria-label="Смайлики">😊</button>
-                <input type="file" id="inboxPhoto" accept="image/jpeg,image/png,image/gif,image/webp,image/heic,image/bmp" hidden />
                 <span class="inbox-compose-hint" id="inboxComposeHint">Уйдёт клиенту в Авито</span>
+                <input type="file" id="inboxPhoto" accept="image/jpeg,image/png,image/gif,image/webp,image/heic,image/bmp" hidden />
+                <button type="button" class="inbox-tool" id="inboxEmojiBtn" title="Смайлики" aria-label="Смайлики">
+                  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="8.25" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="9" cy="10.2" r="1" fill="currentColor"/><circle cx="15" cy="10.2" r="1" fill="currentColor"/><path d="M8.6 13.6c.9 1.5 2.1 2.2 3.4 2.2s2.5-.7 3.4-2.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                </button>
+                <button type="button" class="inbox-tool inbox-attach" id="inboxAttach" title="Прикрепить фото" aria-label="Прикрепить фото">
+                  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M8.5 12.5l6.2-6.2a3.2 3.2 0 0 1 4.5 4.5l-7.4 7.4a4.6 4.6 0 0 1-6.5-6.5l7-7"/></svg>
+                </button>
                 <button type="button" class="inbox-send" id="inboxComposeSend">Отправить</button>
               </div>
             </div>
@@ -224,7 +226,7 @@
   <script src="security.js"></script>
   <script src="script.js?v=20261206help"></script>
   <script src="payments.js?v=20261130hold"></script>
-  <script src="emoji.js?v=20261206emoji"></script>
-  <script src="inbox.js?v=20261206emoji"></script>
+  <script src="emoji.js?v=20261206list"></script>
+  <script src="inbox.js?v=20261206list"></script>
 </body>
 </html>

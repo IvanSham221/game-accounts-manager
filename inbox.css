@@ -1131,22 +1131,40 @@ body.dark-theme .inbox-chip-btn.is-on {
   color: var(--ib-accent);
 }
 
-.inbox-emoji-btn {
+.inbox-compose-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px 8px;
+}
+
+.inbox-compose-hint {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inbox-tool {
   flex: 0 0 auto;
-  width: 34px;
-  height: 34px;
-  border: 1px solid var(--ib-border);
-  background: var(--ib-panel-solid);
-  border-radius: 999px;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ib-muted);
   padding: 0;
-  font-size: 1rem;
-  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
 }
 
-.inbox-emoji-btn:hover,
-.inbox-emoji-btn.is-on {
-  border-color: rgba(37, 99, 235, 0.45);
+.inbox-tool:hover,
+.inbox-tool.is-on {
+  color: var(--ib-text);
+  background: var(--ib-accent-soft);
 }
 
 .inbox-emoji {
@@ -1165,32 +1183,8 @@ body.dark-theme .inbox-chip-btn.is-on {
   overflow: hidden;
 }
 
-.inbox-emoji-cats {
-  display: flex;
-  gap: 2px;
-  padding: 6px 6px 0;
-  overflow-x: auto;
-}
-
-.inbox-emoji-cat {
-  flex: 0 0 auto;
-  width: 32px;
-  height: 32px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  font-size: 1.05rem;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.inbox-emoji-cat.active,
-.inbox-emoji-cat:hover {
-  background: var(--ib-accent-soft);
-}
-
 .inbox-emoji-search {
-  margin: 6px 8px 0;
+  margin: 8px 8px 0;
   border: 1px solid var(--ib-border);
   background: var(--ib-panel-3);
   color: var(--ib-text);
@@ -1200,16 +1194,9 @@ body.dark-theme .inbox-chip-btn.is-on {
   font-size: 0.8rem;
 }
 
-.inbox-emoji-label {
-  padding: 6px 10px 2px;
-  color: var(--ib-faint);
-  font-size: 0.68rem;
-  font-weight: 700;
-}
-
 .inbox-emoji-grid {
   overflow: auto;
-  padding: 2px 6px 8px;
+  padding: 6px 6px 8px;
   display: flex;
   flex-wrap: wrap;
   align-content: flex-start;
@@ -2167,16 +2154,10 @@ body.dark-theme .inbox-chip-btn.is-on {
   line-height: 1.35;
 }
 
-.inbox-attach,
+.inbox-attach:not(.inbox-tool),
 .inbox-send {
   padding: 6px 10px;
   font-size: 0.74rem;
-}
-
-.inbox-emoji-btn {
-  width: 30px;
-  height: 30px;
-  font-size: 0.95rem;
 }
 
 .inbox-info-body {

@@ -32,8 +32,7 @@
     unsubSnippets: null,
     mediaTried: {},
     composeImage: null,
-    drafts: {},
-    emojiCat: 'recent'
+    drafts: {}
   };
 
   const els = {
@@ -58,9 +57,7 @@
     suggest: document.getElementById('inboxSuggest'),
     emoji: document.getElementById('inboxEmoji'),
     emojiBtn: document.getElementById('inboxEmojiBtn'),
-    emojiCats: document.getElementById('inboxEmojiCats'),
     emojiSearch: document.getElementById('inboxEmojiSearch'),
-    emojiLabel: document.getElementById('inboxEmojiLabel'),
     emojiGrid: document.getElementById('inboxEmojiGrid'),
     claimBar: document.getElementById('inboxClaimBar'),
     claimHint: document.getElementById('inboxClaimHint'),
@@ -2736,8 +2733,6 @@
     }
   });
 
-  const EMOJI_RECENT_SEED = ['😀','😂','🤣','😊','😍','😘','😎','😢','😭','😡','👍','👎','👌','🙏','🔥','❤️','💙','💚','💛','💜','💯','✅','❌','⭐','🎮','💰','🎁','🎉'];
-
   function emojiGroups() {
     return Array.isArray(window.INBOX_EMOJI) ? window.INBOX_EMOJI : [];
   }
@@ -2751,75 +2746,33 @@
     els.emojiBtn?.classList.remove('is-on');
   }
 
-  function recentEmoji() {
-    try {
-      const list = JSON.parse(localStorage.getItem('inbox_emoji_recent') || '[]');
-      if (Array.isArray(list) && list.length) {
-        return list.filter((item) => typeof item === 'string' && item).slice(0, 40);
-      }
-    } catch (_) {}
-    return EMOJI_RECENT_SEED.slice();
-  }
-
-  function pushRecentEmoji(ch) {
-    const list = recentEmoji().filter((item) => item !== ch);
-    list.unshift(ch);
-    try {
-      localStorage.setItem('inbox_emoji_recent', JSON.stringify(list.slice(0, 40)));
-    } catch (_) {}
-  }
-
-  function emojiCatalog() {
-    return [{ id: 'recent', icon: '🕐', title: 'Частые' }].concat(
-      emojiGroups().map((group) => ({
-        id: group.id,
-        icon: group.icon,
-        title: group.title
-      }))
-    );
-  }
-
-  function renderEmojiCats() {
-    if (!els.emojiCats) return;
-    els.emojiCats.innerHTML = emojiCatalog()
-      .map((cat) => {
-        const active = cat.id === state.emojiCat ? ' active' : '';
-        return `<button type="button" class="inbox-emoji-cat${active}" data-emoji-cat="${escapeHtml(
-          cat.id
-        )}" title="${escapeHtml(cat.title)}">${cat.icon}</button>`;
-      })
-      .join('');
+  function allEmojiItems() {
+    const items = [];
+    emojiGroups().forEach((group) => {
+      (group.items || []).forEach((item) => items.push(item));
+    });
+    return items;
   }
 
   function emojiItemsForView() {
+    const items = allEmojiItems();
     const q = String(els.emojiSearch?.value || '').trim().toLowerCase();
-    if (q) {
-      const found = [];
-      emojiGroups().forEach((group) => {
-        group.items.forEach((item) => {
-          const title = String(item[1] || '').toLowerCase();
-          const words = String(item[2] || '');
-          if (item[0].includes(q) || title.includes(q) || words.includes(q)) found.push(item);
-        });
-      });
-      return { title: 'Поиск', items: found.slice(0, 280) };
-    }
-    if (state.emojiCat === 'recent') {
-      return { title: 'Частые', items: recentEmoji().map((ch) => [ch, '', '']) };
-    }
-    const group = emojiGroups().find((item) => item.id === state.emojiCat) || emojiGroups()[0];
-    return { title: group?.title || 'Смайлы', items: group?.items || [] };
+    if (!q) return items;
+    return items.filter((item) => {
+      const title = String(item[1] || '').toLowerCase();
+      const words = String(item[2] || '');
+      return item[0].includes(q) || title.includes(q) || words.includes(q);
+    });
   }
 
   function renderEmojiGrid() {
     if (!els.emojiGrid) return;
-    const view = emojiItemsForView();
-    if (els.emojiLabel) els.emojiLabel.textContent = view.title;
-    if (!view.items.length) {
+    const items = emojiItemsForView();
+    if (!items.length) {
       els.emojiGrid.innerHTML = '<div class="inbox-emoji-empty">Ничего не найдено</div>';
       return;
     }
-    els.emojiGrid.innerHTML = view.items
+    els.emojiGrid.innerHTML = items
       .map((item) => {
         const title = item[1] ? ` title="${escapeHtml(item[1])}"` : '';
         return `<button type="button" class="inbox-emoji-item" data-emoji="${escapeHtml(item[0])}"${title}>${
@@ -2832,11 +2785,11 @@
   function openEmoji() {
     if (!els.emoji) return;
     hideSuggest();
-    if (!state.emojiCat) state.emojiCat = 'recent';
     els.emoji.classList.remove('hidden');
     els.emojiBtn?.classList.add('is-on');
-    renderEmojiCats();
+    if (els.emojiSearch) els.emojiSearch.value = '';
     renderEmojiGrid();
+    if (els.emojiGrid) els.emojiGrid.scrollTop = 0;
   }
 
   function insertEmoji(ch) {
@@ -2850,22 +2803,13 @@
     el.setSelectionRange(pos, pos);
     autoGrowCompose();
     rememberDraft();
-    pushRecentEmoji(ch);
-    if (state.emojiCat === 'recent' && !String(els.emojiSearch?.value || '').trim()) renderEmojiGrid();
   }
 
   els.emojiBtn?.addEventListener('mousedown', (e) => e.preventDefault());
-  els.emojiBtn?.addEventListener('click', () => {
+  els.emojiBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
     if (emojiOpen()) closeEmoji();
     else openEmoji();
-  });
-  els.emojiCats?.addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-emoji-cat]');
-    if (!btn) return;
-    state.emojiCat = btn.dataset.emojiCat || 'recent';
-    if (els.emojiSearch) els.emojiSearch.value = '';
-    renderEmojiCats();
-    renderEmojiGrid();
   });
   els.emojiSearch?.addEventListener('input', () => renderEmojiGrid());
   els.emojiSearch?.addEventListener('keydown', (e) => {
@@ -2875,10 +2819,11 @@
       els.composeText?.focus();
     }
   });
-  els.emojiGrid?.addEventListener('mousedown', (e) => {
+  els.emoji?.addEventListener('mousedown', (e) => {
     if (e.target.closest('[data-emoji]')) e.preventDefault();
   });
-  els.emojiGrid?.addEventListener('click', (e) => {
+  els.emoji?.addEventListener('click', (e) => {
+    e.stopPropagation();
     const btn = e.target.closest('[data-emoji]');
     if (!btn) return;
     insertEmoji(btn.dataset.emoji || '');
