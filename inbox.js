@@ -1209,8 +1209,8 @@
     const isClosed = chat.status === 'closed';
     const isAdmin = m.role === 'admin';
     const isAssigned = chat.status === 'assigned';
-    const canWrite = isMine || (isAdmin && isAssigned);
-    const canClaim = isOpen || isClosed;
+    const canWrite = isMine || isOpen || (isAdmin && isAssigned);
+    const canClaim = (isOpen || isClosed) && !canWrite;
     const buyerName = chat.buyerName || 'Покупатель';
     const mUrl = messengerUrl(chat);
     const channelBits = [channelName(chat)];
@@ -1250,8 +1250,8 @@
       }
     }
     els.composer?.classList.toggle('hidden', !canWrite);
-    els.btnRelease?.classList.toggle('hidden', !canWrite);
-    els.btnClose?.classList.toggle('hidden', !canWrite);
+    els.btnRelease?.classList.toggle('hidden', !(isMine || isAdmin));
+    els.btnClose?.classList.toggle('hidden', !(isMine || isAdmin));
     els.btnRead?.classList.toggle('hidden', !(canWrite || isClosed));
 
     if (canWrite) {
@@ -1622,6 +1622,24 @@
     });
   }
 
+  async function ensureClaimed(chatId) {
+    const id = chatId || state.selectedId;
+    const chat = state.chats[id];
+    const m = me();
+    if (!id) throw new Error('Диалог не выбран');
+    if (chat?.status === 'assigned' && chat.assigneeId === m.id) return;
+    if (chat?.status === 'assigned' && chat.assigneeId && chat.assigneeId !== m.id) {
+      if (m.role === 'admin') return;
+      throw new Error(`Уже принял: ${chat.assigneeName || 'другой менеджер'}`);
+    }
+    await api('/api/inbox/claim', {
+      chatId: id,
+      managerId: m.id,
+      managerName: m.name,
+      managerRole: m.role
+    });
+  }
+
   async function composeSubmit() {
     const text = String(els.composeText?.value || '').trim();
     const image = state.composeImage?.file || null;
@@ -1636,6 +1654,7 @@
         }
         await addInternalNote(text);
       } else if (image) {
+        await ensureClaimed(state.selectedId);
         const m = me();
         const imageBase64 = await fileToBase64(image);
         const result = await api('/api/inbox/reply-image', {
@@ -1654,6 +1673,7 @@
         renderThread();
         toast(result.textError ? 'Фото ушло, подпись нет' : 'Фото отправлено', result.textError ? 'warning' : 'success');
       } else {
+        await ensureClaimed(state.selectedId);
         const m = me();
         await api('/api/inbox/reply', {
           chatId: state.selectedId,
@@ -1675,7 +1695,13 @@
         autoGrowCompose();
       }
     } catch (e) {
-      toast(e.message || 'Ошибка', 'error');
+      const msg = String(e.message || 'Ошибка');
+      toast(
+        image && /404/.test(msg)
+          ? 'Фото пока не уходит: сервер чатов на облаке ещё старый'
+          : msg,
+        'error'
+      );
     } finally {
       if (els.btnComposeSend) els.btnComposeSend.disabled = false;
     }
@@ -2027,6 +2053,7 @@
   window.inboxReply = async function inboxReply(text, chatId) {
     const id = chatId || state.selectedId;
     if (!id) throw new Error('Нет выбранного диалога');
+    await ensureClaimed(id);
     const m = me();
     return api('/api/inbox/reply', {
       chatId: id,
@@ -2066,6 +2093,11 @@
     state.pendingChatId = readChatIdFromUrl();
     listenChats();
     listenSnippets();
+    if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+      document.addEventListener('pointerdown', () => {
+        Notification.requestPermission().catch(() => {});
+      }, { once: true });
+    }
     harvestAllSnippets();
     renderList();
     renderThread();

@@ -402,14 +402,73 @@ function paintMenuBadge(count) {
     }
 }
 
+function inboxAlertPreview(chat) {
+    const name = String(chat?.buyerName || 'Клиент').slice(0, 40);
+    const where = chat?.channel === 'telegram' ? 'Telegram' : 'Авито';
+    const about = String(chat?.itemTitle || 'Новое сообщение').slice(0, 80);
+    return { title: `${name} · ${where}`, body: about };
+}
+
+function inboxBeep() {
+    const ctx = window.__inboxAudio;
+    if (!ctx || ctx.state !== 'running') return;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.frequency.value = 880;
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    const t = ctx.currentTime;
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.05, t + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+    osc.start(t);
+    osc.stop(t + 0.24);
+}
+
+function paintInboxTitle(count) {
+    if (!window.__inboxBaseTitle) {
+        window.__inboxBaseTitle = document.title.replace(/^\(\d+\)\s*/, '');
+    }
+    document.title = count > 0
+        ? `(${count}) ${window.__inboxBaseTitle}`
+        : window.__inboxBaseTitle;
+}
+
+function armInboxSound() {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx || window.__inboxSoundArmed) return;
+    window.__inboxSoundArmed = true;
+    document.addEventListener('pointerdown', () => {
+        if (!window.__inboxAudio) window.__inboxAudio = new AudioCtx();
+        if (window.__inboxAudio.state === 'suspended') window.__inboxAudio.resume();
+    }, { passive: true });
+}
+
 function watchInboxMenuBadge() {
     if (window.__inboxBadgeWatch || !window.firebase?.database) return;
     window.__inboxBadgeWatch = true;
+    armInboxSound();
+    let ready = false;
+    let prev = 0;
     firebase.database().ref('inboxChats').on('value', (snapshot) => {
-        const chats = snapshot.val() || {};
-        const waiting = Object.values(chats).filter((chat) => Number(chat?.unread) > 0).length;
-        window.__inboxUnreadChats = waiting;
-        paintMenuBadge(waiting);
+        const chats = Object.values(snapshot.val() || {});
+        const waiting = chats.filter((chat) => Number(chat?.unread) > 0);
+        const count = waiting.length;
+        window.__inboxUnreadChats = count;
+        paintMenuBadge(count);
+        paintInboxTitle(count);
+        if (ready && count > prev) {
+            inboxBeep();
+            const fresh = waiting.slice().sort((a, b) =>
+                String(b?.updatedAt || '').localeCompare(String(a?.updatedAt || ''))
+            )[0];
+            if (document.hidden && typeof Notification !== 'undefined' && Notification.permission === 'granted' && fresh) {
+                const preview = inboxAlertPreview(fresh);
+                try { new Notification(preview.title, { body: preview.body }); } catch (_) {}
+            }
+        }
+        prev = count;
+        ready = true;
     });
 }
 
