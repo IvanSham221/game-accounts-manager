@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Чаты - Менеджер игровых аккаунтов</title>
   <link rel="stylesheet" href="style.css?v=20261205in" />
-  <link rel="stylesheet" href="inbox.css?v=20261206quiet" />
+  <link rel="stylesheet" href="inbox.css?v=20261206emoji" />
 </head>
 <body class="inbox-body">
   <div id="mobileMenu" class="mobile-menu">
@@ -125,11 +125,18 @@
           </div>
           <div class="inbox-compose-wrap">
             <div class="inbox-suggest hidden" id="inboxSuggest" role="listbox" aria-label="Быстрые ответы"></div>
+            <div class="inbox-emoji hidden" id="inboxEmoji">
+              <div class="inbox-emoji-cats" id="inboxEmojiCats"></div>
+              <input type="search" id="inboxEmojiSearch" class="inbox-emoji-search" placeholder="Поиск" autocomplete="off" />
+              <div class="inbox-emoji-label" id="inboxEmojiLabel"></div>
+              <div class="inbox-emoji-grid" id="inboxEmojiGrid"></div>
+            </div>
             <div class="inbox-compose-box">
               <div class="inbox-photo-preview hidden" id="inboxPhotoPreview"></div>
               <textarea id="inboxComposeText" rows="2" placeholder="Введите ваше сообщение" autocomplete="off"></textarea>
               <div class="inbox-compose-bar">
                 <button type="button" class="inbox-attach" id="inboxAttach" title="Прикрепить фото">Фото</button>
+                <button type="button" class="inbox-emoji-btn" id="inboxEmojiBtn" title="Смайлики" aria-label="Смайлики">😊</button>
                 <input type="file" id="inboxPhoto" accept="image/jpeg,image/png,image/gif,image/webp,image/heic,image/bmp" hidden />
                 <span class="inbox-compose-hint" id="inboxComposeHint">Уйдёт клиенту в Авито</span>
                 <button type="button" class="inbox-send" id="inboxComposeSend">Отправить</button>
@@ -217,6 +224,7 @@
   <script src="security.js"></script>
   <script src="script.js?v=20261206help"></script>
   <script src="payments.js?v=20261130hold"></script>
-  <script src="inbox.js?v=20261206quiet"></script>
+  <script src="emoji.js?v=20261206emoji"></script>
+  <script src="inbox.js?v=20261206emoji"></script>
 </body>
 </html>

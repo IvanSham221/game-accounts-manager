@@ -32,7 +32,8 @@
     unsubSnippets: null,
     mediaTried: {},
     composeImage: null,
-    drafts: {}
+    drafts: {},
+    emojiCat: 'recent'
   };
 
   const els = {
@@ -55,6 +56,12 @@
     photoInput: document.getElementById('inboxPhoto'),
     photoPreview: document.getElementById('inboxPhotoPreview'),
     suggest: document.getElementById('inboxSuggest'),
+    emoji: document.getElementById('inboxEmoji'),
+    emojiBtn: document.getElementById('inboxEmojiBtn'),
+    emojiCats: document.getElementById('inboxEmojiCats'),
+    emojiSearch: document.getElementById('inboxEmojiSearch'),
+    emojiLabel: document.getElementById('inboxEmojiLabel'),
+    emojiGrid: document.getElementById('inboxEmojiGrid'),
     claimBar: document.getElementById('inboxClaimBar'),
     claimHint: document.getElementById('inboxClaimHint'),
     btnClaim: document.getElementById('inboxClaim'),
@@ -1668,6 +1675,7 @@
   function selectChat(id) {
     if (id === state.selectedId) return;
     rememberDraft();
+    closeEmoji();
     state.selectedId = id;
     state.timelineSig = '';
     state.animateNextThread = id;
@@ -1690,6 +1698,7 @@
 
   function closeChatPane() {
     rememberDraft();
+    closeEmoji();
     state.selectedId = null;
     if (els.composeText) {
       els.composeText.value = '';
@@ -2067,6 +2076,7 @@
     const image = state.composeImage?.file || null;
     if (!text && !image) return;
     hideSuggest();
+    closeEmoji();
     try {
       els.btnComposeSend.disabled = true;
       if (state.composeMode === 'note') {
@@ -2671,6 +2681,11 @@
     updateSuggestFromInput();
   });
   els.composeText?.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && emojiOpen()) {
+      e.preventDefault();
+      closeEmoji();
+      return;
+    }
     const open = state.suggestHits.length > 0 && !els.suggest?.classList.contains('hidden');
     if (open && e.key === 'ArrowDown') {
       e.preventDefault();
@@ -2719,6 +2734,159 @@
     ) {
       hideSuggest();
     }
+  });
+
+  const EMOJI_RECENT_SEED = ['😀','😂','🤣','😊','😍','😘','😎','😢','😭','😡','👍','👎','👌','🙏','🔥','❤️','💙','💚','💛','💜','💯','✅','❌','⭐','🎮','💰','🎁','🎉'];
+
+  function emojiGroups() {
+    return Array.isArray(window.INBOX_EMOJI) ? window.INBOX_EMOJI : [];
+  }
+
+  function emojiOpen() {
+    return Boolean(els.emoji && !els.emoji.classList.contains('hidden'));
+  }
+
+  function closeEmoji() {
+    els.emoji?.classList.add('hidden');
+    els.emojiBtn?.classList.remove('is-on');
+  }
+
+  function recentEmoji() {
+    try {
+      const list = JSON.parse(localStorage.getItem('inbox_emoji_recent') || '[]');
+      if (Array.isArray(list) && list.length) {
+        return list.filter((item) => typeof item === 'string' && item).slice(0, 40);
+      }
+    } catch (_) {}
+    return EMOJI_RECENT_SEED.slice();
+  }
+
+  function pushRecentEmoji(ch) {
+    const list = recentEmoji().filter((item) => item !== ch);
+    list.unshift(ch);
+    try {
+      localStorage.setItem('inbox_emoji_recent', JSON.stringify(list.slice(0, 40)));
+    } catch (_) {}
+  }
+
+  function emojiCatalog() {
+    return [{ id: 'recent', icon: '🕐', title: 'Частые' }].concat(
+      emojiGroups().map((group) => ({
+        id: group.id,
+        icon: group.icon,
+        title: group.title
+      }))
+    );
+  }
+
+  function renderEmojiCats() {
+    if (!els.emojiCats) return;
+    els.emojiCats.innerHTML = emojiCatalog()
+      .map((cat) => {
+        const active = cat.id === state.emojiCat ? ' active' : '';
+        return `<button type="button" class="inbox-emoji-cat${active}" data-emoji-cat="${escapeHtml(
+          cat.id
+        )}" title="${escapeHtml(cat.title)}">${cat.icon}</button>`;
+      })
+      .join('');
+  }
+
+  function emojiItemsForView() {
+    const q = String(els.emojiSearch?.value || '').trim().toLowerCase();
+    if (q) {
+      const found = [];
+      emojiGroups().forEach((group) => {
+        group.items.forEach((item) => {
+          const title = String(item[1] || '').toLowerCase();
+          const words = String(item[2] || '');
+          if (item[0].includes(q) || title.includes(q) || words.includes(q)) found.push(item);
+        });
+      });
+      return { title: 'Поиск', items: found.slice(0, 280) };
+    }
+    if (state.emojiCat === 'recent') {
+      return { title: 'Частые', items: recentEmoji().map((ch) => [ch, '', '']) };
+    }
+    const group = emojiGroups().find((item) => item.id === state.emojiCat) || emojiGroups()[0];
+    return { title: group?.title || 'Смайлы', items: group?.items || [] };
+  }
+
+  function renderEmojiGrid() {
+    if (!els.emojiGrid) return;
+    const view = emojiItemsForView();
+    if (els.emojiLabel) els.emojiLabel.textContent = view.title;
+    if (!view.items.length) {
+      els.emojiGrid.innerHTML = '<div class="inbox-emoji-empty">Ничего не найдено</div>';
+      return;
+    }
+    els.emojiGrid.innerHTML = view.items
+      .map((item) => {
+        const title = item[1] ? ` title="${escapeHtml(item[1])}"` : '';
+        return `<button type="button" class="inbox-emoji-item" data-emoji="${escapeHtml(item[0])}"${title}>${
+          item[0]
+        }</button>`;
+      })
+      .join('');
+  }
+
+  function openEmoji() {
+    if (!els.emoji) return;
+    hideSuggest();
+    if (!state.emojiCat) state.emojiCat = 'recent';
+    els.emoji.classList.remove('hidden');
+    els.emojiBtn?.classList.add('is-on');
+    renderEmojiCats();
+    renderEmojiGrid();
+  }
+
+  function insertEmoji(ch) {
+    const el = els.composeText;
+    if (!el || !ch) return;
+    const start = el.selectionStart ?? el.value.length;
+    const end = el.selectionEnd ?? el.value.length;
+    el.value = `${el.value.slice(0, start)}${ch}${el.value.slice(end)}`;
+    const pos = start + ch.length;
+    el.focus();
+    el.setSelectionRange(pos, pos);
+    autoGrowCompose();
+    rememberDraft();
+    pushRecentEmoji(ch);
+    if (state.emojiCat === 'recent' && !String(els.emojiSearch?.value || '').trim()) renderEmojiGrid();
+  }
+
+  els.emojiBtn?.addEventListener('mousedown', (e) => e.preventDefault());
+  els.emojiBtn?.addEventListener('click', () => {
+    if (emojiOpen()) closeEmoji();
+    else openEmoji();
+  });
+  els.emojiCats?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-emoji-cat]');
+    if (!btn) return;
+    state.emojiCat = btn.dataset.emojiCat || 'recent';
+    if (els.emojiSearch) els.emojiSearch.value = '';
+    renderEmojiCats();
+    renderEmojiGrid();
+  });
+  els.emojiSearch?.addEventListener('input', () => renderEmojiGrid());
+  els.emojiSearch?.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeEmoji();
+      els.composeText?.focus();
+    }
+  });
+  els.emojiGrid?.addEventListener('mousedown', (e) => {
+    if (e.target.closest('[data-emoji]')) e.preventDefault();
+  });
+  els.emojiGrid?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-emoji]');
+    if (!btn) return;
+    insertEmoji(btn.dataset.emoji || '');
+  });
+  document.addEventListener('click', (e) => {
+    if (!emojiOpen()) return;
+    if (els.emoji?.contains(e.target) || els.emojiBtn?.contains(e.target)) return;
+    closeEmoji();
   });
 
   window.inboxReply = async function inboxReply(text, chatId) {
