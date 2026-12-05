@@ -496,8 +496,17 @@ app.post(`${BASE}/api/telegram/subscribe`, requireApiKey, async (req, res) => {
   }
 });
 
+function startHelpWatch() {
+  const run = () => {
+    chats.sweepUnanswered().catch((error) => console.warn('help sweep', error.message));
+  };
+  setTimeout(run, 8000);
+  setInterval(run, 60 * 1000);
+}
+
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`pshub-inbox on :${PORT} base=${BASE || '/'}`);
   deliver.start();
   startAvatarBackfill();
+  startHelpWatch();
 });

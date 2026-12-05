@@ -237,7 +237,7 @@
     return chatList()
       .filter((c) => {
         const handoff = myHandoff(c);
-        if (state.tab === 'incoming') return c.status === 'open' || Boolean(handoff);
+        if (state.tab === 'incoming') return c.status === 'open' || Boolean(handoff) || helpForMe(c);
         if (state.tab === 'mine') {
           if (handoff) return false;
           return c.status === 'assigned' && inMyChats(c, m.id);
@@ -255,8 +255,8 @@
       })
       .sort((a, b) => {
         if (state.tab === 'incoming') {
-          const ah = myHandoff(a) ? 1 : 0;
-          const bh = myHandoff(b) ? 1 : 0;
+          const ah = myHandoff(a) ? 2 : helpForMe(a) ? 1 : 0;
+          const bh = myHandoff(b) ? 2 : helpForMe(b) ? 1 : 0;
           if (ah !== bh) return bh - ah;
         }
         if (state.tab === 'mine') {
@@ -287,7 +287,7 @@
     const all = chatList();
     if (els.counts.incoming) {
       els.counts.incoming.textContent = String(
-        all.filter((c) => c.status === 'open' || myHandoff(c)).length
+        all.filter((c) => c.status === 'open' || myHandoff(c) || helpForMe(c)).length
       );
     }
     if (els.counts.mine) {
@@ -417,6 +417,7 @@
   function tabForChat(chat) {
     const m = me();
     if (myHandoff(chat)) return 'incoming';
+    if (helpForMe(chat)) return 'incoming';
     if (chat?.status === 'closed') return 'closed';
     if (chat?.status === 'assigned' && inMyChats(chat, m.id)) return 'mine';
     if (chat?.status === 'open') return 'incoming';
@@ -482,6 +483,8 @@
           sub = `от ${handoff.fromName || 'менеджера'} · ${kind}${
             handoff.comment ? ` · ${handoff.comment}` : ''
           }`;
+        } else if (helpForMe(c)) {
+          sub = `Нет ответа 30 минут · ведёт ${c.assigneeName || 'менеджер'}`;
         } else if (state.tab === 'mine' && waiting.length) {
           sub = `${sub ? `${sub} · ` : ''}ждёт ${waiting.join(', ')}`;
         }
@@ -663,6 +666,11 @@
 
   function inMyChats(chat, id) {
     return idsEqual(chat?.assigneeId, id) || isMate(chat, id);
+  }
+
+  function helpForMe(chat) {
+    if (!chat?.helpAt || chat.status !== 'assigned') return false;
+    return !inMyChats(chat, me().id);
   }
 
   function isSlotSold(accountId, positionType, positionIndex) {
@@ -1498,8 +1506,9 @@
     const isClosed = chat.status === 'closed';
     const isAdmin = m.role === 'admin';
     const isAssigned = chat.status === 'assigned';
-    const canWrite = !handoff && (isMine || (isAdmin && isAssigned));
-    const canClaim = !handoff && (isOpen || isClosed);
+    const help = helpForMe(chat);
+    const canWrite = !handoff && !help && (isMine || (isAdmin && isAssigned));
+    const canClaim = !handoff && !help && (isOpen || isClosed);
     const canManage = isOwner || (isAdmin && isAssigned);
     const buyerName = chat.buyerName || 'Покупатель';
     const mUrl = messengerUrl(chat);
@@ -1527,9 +1536,9 @@
         </div>`;
     }
 
-    els.claimBar?.classList.toggle('hidden', !(canClaim || handoff));
+    els.claimBar?.classList.toggle('hidden', !(canClaim || handoff || help));
     if (els.btnClaim) {
-      els.btnClaim.textContent = handoff ? 'Принять' : isClosed ? 'Взять в «Мои»' : 'Принять диалог';
+      els.btnClaim.textContent = handoff || help ? 'Принять' : isClosed ? 'Взять в «Мои»' : 'Принять диалог';
     }
     els.btnDecline?.classList.toggle('hidden', !handoff);
     if (els.claimHint) {
@@ -1537,6 +1546,9 @@
         const kind = handoff.type === 'transfer' ? 'Передал диалог' : 'Пригласил в диалог';
         const comment = handoff.comment ? `\n${handoff.comment}` : '';
         els.claimHint.textContent = `${kind}: ${handoff.fromName || 'менеджер'}${comment}`;
+        els.claimHint.classList.remove('hidden');
+      } else if (help) {
+        els.claimHint.textContent = `Нет ответа 30 минут. Ведёт ${chat.assigneeName || 'менеджер'}. Можно подключиться.`;
         els.claimHint.classList.remove('hidden');
       } else if (isClosed) {
         const who = chat.closedByName || chat.assigneeName;
@@ -2034,6 +2046,9 @@
         state.timelineSig = '';
         renderThread();
       }
+      if (state.composeMode !== 'note' && state.selectedId) {
+        saveChatPatch(state.selectedId, { awaitingReplySince: null, helpAt: null }).catch(() => {});
+      }
       if (els.composeText && state.composeMode !== 'note') {
         els.composeText.value = '';
         autoGrowCompose();
@@ -2086,6 +2101,12 @@
       delete state.chats[snap.key];
       schedule();
     });
+    setInterval(() => {
+      scanUnanswered().catch(() => {});
+    }, 30000);
+    setTimeout(() => {
+      scanUnanswered().catch(() => {});
+    }, 4000);
   }
 
   els.tabs?.addEventListener('click', (e) => {
@@ -2226,6 +2247,53 @@
     renderThread();
   }
 
+  async function acceptHelp(chat) {
+    const m = me();
+    const now = new Date().toISOString();
+    await saveChatPatch(chat.id, {
+      [`mates/${managerKey(m.id)}`]: { id: m.id, name: m.name || m.id, joinedAt: now },
+      helpAt: null,
+      awaitingReplySince: now,
+      updatedAt: now
+    });
+    state.tab = 'mine';
+    els.tabs?.querySelectorAll('[data-tab]').forEach((button) =>
+      button.classList.toggle('active', button.dataset.tab === 'mine')
+    );
+    renderList();
+    renderThread();
+  }
+
+  async function scanUnanswered() {
+    const now = Date.now();
+    const wait = 30 * 60 * 1000;
+    const jobs = [];
+    chatList().forEach((chat) => {
+      if (!chat?.id || chat.status !== 'assigned') return;
+      let since = chat.awaitingReplySince || '';
+      if (!since && chat.lastDirection === 'in') since = chat.updatedAt || '';
+      const sinceMs = Date.parse(since || '');
+      const patch = {};
+      if (!sinceMs) {
+        if (chat.helpAt || chat.awaitingReplySince) {
+          patch.helpAt = null;
+          patch.awaitingReplySince = null;
+        }
+      } else {
+        if (!chat.awaitingReplySince) patch.awaitingReplySince = new Date(sinceMs).toISOString();
+        const due = now - sinceMs >= wait;
+        if (due && !chat.helpAt) patch.helpAt = new Date().toISOString();
+        if (!due && chat.helpAt) patch.helpAt = null;
+      }
+      if (Object.keys(patch).length) jobs.push([chat.id, patch]);
+    });
+    for (const [id, patch] of jobs) {
+      try {
+        await saveChatPatch(id, patch);
+      } catch (_) {}
+    }
+  }
+
   els.btnInvite?.addEventListener('click', () => openHandoff('invite'));
   els.btnTransfer?.addEventListener('click', () => openHandoff('transfer'));
   els.handoffCancel?.addEventListener('click', closeHandoff);
@@ -2284,6 +2352,10 @@
         await acceptHandoff(chat, pending);
         return;
       }
+      if (helpForMe(chat)) {
+        await acceptHelp(chat);
+        return;
+      }
       if (chat.status === 'assigned' && chat.assigneeId && !idsEqual(chat.assigneeId, m.id)) {
         throw new Error(`Уже принял: ${chat.assigneeName || chat.assigneeId}`);
       }
@@ -2301,7 +2373,9 @@
         pinnedAt: null,
         pins: null,
         mates: null,
-        handoffs: null
+        handoffs: null,
+        awaitingReplySince: chat.lastDirection === 'out' ? null : now,
+        helpAt: null
       });
       state.tab = 'mine';
       els.tabs.querySelectorAll('[data-tab]').forEach((b) =>
@@ -2334,6 +2408,8 @@
         pins: null,
         mates: null,
         handoffs: null,
+        awaitingReplySince: null,
+        helpAt: null,
         updatedAt: now
       });
       state.tab = 'incoming';
@@ -2374,6 +2450,8 @@
         pins: null,
         mates: null,
         handoffs: null,
+        awaitingReplySince: null,
+        helpAt: null,
         updatedAt: now,
         unread: 0
       });

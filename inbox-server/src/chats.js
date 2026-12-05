@@ -94,6 +94,12 @@ async function upsertIncomingMessage({
     updatedAt: nowIso(),
     unread: direction === 'in' ? (Number(existing.unread) || 0) + unreadBump : Number(existing.unread) || 0
   };
+  if (direction === 'out') {
+    chatPatch.awaitingReplySince = null;
+    chatPatch.helpAt = null;
+  } else if (direction === 'in' && status === 'assigned' && !wasClosed && !existing.awaitingReplySince) {
+    chatPatch.awaitingReplySince = createdAt || nowIso();
+  }
   if (!existing.createdAt) chatPatch.createdAt = nowIso();
   if (wasClosed && direction === 'in') {
     chatPatch.closedAt = null;
@@ -103,6 +109,8 @@ async function upsertIncomingMessage({
     chatPatch.pins = null;
     chatPatch.mates = null;
     chatPatch.handoffs = null;
+    chatPatch.awaitingReplySince = null;
+    chatPatch.helpAt = null;
   }
   // Keep assignment if still assigned and message is outbound echo
   if (assigned && !wasClosed) {
@@ -441,6 +449,35 @@ async function linkAccountToChat(chatId, account) {
   return getChat(chatId);
 }
 
+async function sweepUnanswered() {
+  const all = (await fb.get('inboxChats')) || {};
+  const now = Date.now();
+  const wait = 30 * 60 * 1000;
+  let opened = 0;
+  for (const [id, chat] of Object.entries(all)) {
+    if (!chat || chat.status !== 'assigned') continue;
+    let since = chat.awaitingReplySince || '';
+    if (!since && chat.lastDirection === 'in') since = chat.updatedAt || '';
+    const sinceMs = Date.parse(since || '');
+    const patch = {};
+    if (!sinceMs) {
+      if (chat.helpAt || chat.awaitingReplySince) {
+        patch.helpAt = null;
+        patch.awaitingReplySince = null;
+      }
+    } else {
+      if (!chat.awaitingReplySince) patch.awaitingReplySince = new Date(sinceMs).toISOString();
+      const due = now - sinceMs >= wait;
+      if (due && !chat.helpAt) patch.helpAt = new Date().toISOString();
+      if (!due && chat.helpAt) patch.helpAt = null;
+    }
+    if (!Object.keys(patch).length) continue;
+    await fb.update(`inboxChats/${id}`, patch);
+    if (patch.helpAt) opened += 1;
+  }
+  if (opened) console.log('unanswered chats opened', opened);
+}
+
 module.exports = {
   upsertIncomingMessage,
   claimChat,
@@ -449,6 +486,7 @@ module.exports = {
   clearUnread,
   appendOutbound,
   parseAvitoWebhook,
+  sweepUnanswered,
   extractAvitoMedia,
   linkAccountToChat,
   messagePreview,

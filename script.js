@@ -397,6 +397,10 @@ function inboxPeopleWriting(chats) {
         if (myId && chat.handoffs && Object.values(chat.handoffs).some((item) => item && String(item.toId) === myId)) {
             return true;
         }
+        if (chat.helpAt && chat.status === 'assigned') {
+            const mate = chat.mates && Object.values(chat.mates).some((item) => item && String(item.id) === myId);
+            if (String(chat.assigneeId || '') !== myId && !mate) return true;
+        }
         return Number(chat.unread) > 0;
     });
 }
