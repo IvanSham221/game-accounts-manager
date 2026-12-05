@@ -394,7 +394,7 @@ function inboxPeopleWriting(chats) {
 
 function paintMenuBadge(count) {
     const total = Number(count) || 0;
-    const text = total > 99 ? '99+' : String(total);
+    const text = total > 999 ? '999+' : String(total);
     document.querySelectorAll('#menuBadge, #inboxMenuBadge').forEach((badge) => {
         if (total > 0) {
             badge.textContent = text;
