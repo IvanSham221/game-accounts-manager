@@ -5513,6 +5513,9 @@ async function confirmSaleAndShowDataNow() {
 
         // ===== 6. ДАННЫЕ КЛИЕНТУ / АВТООТПРАВКА ИЗ ЧАТОВ =====
         const inboxCtx = window.inboxSaleContext;
+        if (inboxCtx?.chatId && typeof window.inboxMarkDealDone === 'function') {
+            window.inboxMarkDealDone(inboxCtx.chatId, `sale:${positionId}`).catch(() => {});
+        }
         window.inboxSaleContext = null;
         if (inboxCtx?.chatId && inboxCtx.autoSend) {
             try {

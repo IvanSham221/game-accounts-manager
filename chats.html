@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Чаты - Менеджер игровых аккаунтов</title>
   <link rel="stylesheet" href="style.css?v=20261205in" />
-  <link rel="stylesheet" href="inbox.css?v=20261206send" />
+  <link rel="stylesheet" href="inbox.css?v=20261206tag" />
 </head>
 <body class="inbox-body">
   <div id="mobileMenu" class="mobile-menu">
@@ -166,15 +166,21 @@
           <div class="inbox-info-block-title">О клиенте</div>
           <div class="inbox-info-row">
             <span>Статус</span>
-            <div id="inboxInfoStatus" class="inbox-tags"></div>
+            <div id="inboxInfoStatus" class="inbox-tags">
+              <button type="button" class="inbox-tag tag-new" id="inboxTagBtn">Новый</button>
+              <div class="inbox-tag-menu hidden" id="inboxTagMenu">
+                <button type="button" class="inbox-tag tag-new" data-client-tag="new">Новый</button>
+                <button type="button" class="inbox-tag tag-done" data-client-tag="done">Завершён</button>
+                <button type="button" class="inbox-tag tag-error" data-client-tag="error">Ошибка</button>
+                <button type="button" class="inbox-tag tag-later" data-client-tag="later">Связаться позднее</button>
+                <button type="button" class="inbox-tag tag-other" data-client-tag="not_ours">Не наш клиент</button>
+                <button type="button" class="inbox-tag tag-fail" data-client-tag="failed">Незавершённый</button>
+              </div>
+            </div>
           </div>
           <div class="inbox-info-row">
             <span>Менеджер</span>
             <b id="inboxInfoAssignee">—</b>
-          </div>
-          <div class="inbox-info-row">
-            <span>Цена</span>
-            <b id="inboxInfoPrice">—</b>
           </div>
         </div>
 
@@ -226,9 +232,9 @@
   <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
   <script src="firebase.js?v=20261108gamepanel"></script>
   <script src="security.js"></script>
-  <script src="script.js?v=20261206help"></script>
+  <script src="script.js?v=20261206tag"></script>
   <script src="payments.js?v=20261130hold"></script>
   <script src="emoji.js?v=20261206list"></script>
-  <script src="inbox.js?v=20261206send"></script>
+  <script src="inbox.js?v=20261206tag"></script>
 </body>
 </html>

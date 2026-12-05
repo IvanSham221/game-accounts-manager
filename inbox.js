@@ -32,7 +32,8 @@
     unsubSnippets: null,
     mediaTried: {},
     composeImage: null,
-    drafts: {}
+    drafts: {},
+    pendingPaidTags: {}
   };
 
   const els = {
@@ -81,6 +82,8 @@
     infoName: document.getElementById('inboxInfoName'),
     infoChannel: document.getElementById('inboxInfoChannel'),
     infoStatus: document.getElementById('inboxInfoStatus'),
+    tagBtn: document.getElementById('inboxTagBtn'),
+    tagMenu: document.getElementById('inboxTagMenu'),
     infoAssignee: document.getElementById('inboxInfoAssignee'),
     infoPrice: document.getElementById('inboxInfoPrice'),
     infoItem: document.getElementById('inboxInfoItem'),
@@ -441,11 +444,75 @@
     return true;
   }
 
-  function statusLabel(status) {
-    if (status === 'open') return { text: 'В очереди', cls: 'open' };
-    if (status === 'assigned') return { text: 'В работе', cls: 'assigned' };
-    if (status === 'closed') return { text: 'Решён', cls: 'closed' };
-    return { text: status || '—', cls: 'open' };
+  const CLIENT_TAGS = [
+    { id: 'new', text: 'Новый', cls: 'tag-new' },
+    { id: 'done', text: 'Завершён', cls: 'tag-done' },
+    { id: 'error', text: 'Ошибка', cls: 'tag-error' },
+    { id: 'later', text: 'Связаться позднее', cls: 'tag-later' },
+    { id: 'not_ours', text: 'Не наш клиент', cls: 'tag-other' },
+    { id: 'failed', text: 'Незавершённый', cls: 'tag-fail' }
+  ];
+
+  function clientTagOf(chat) {
+    return CLIENT_TAGS.find((item) => item.id === chat?.clientTag) || CLIENT_TAGS[0];
+  }
+
+  function closeTagMenu() {
+    els.tagMenu?.classList.add('hidden');
+  }
+
+  function paintClientTag(chat) {
+    const tag = clientTagOf(chat);
+    if (els.tagBtn) {
+      els.tagBtn.textContent = tag.text;
+      els.tagBtn.className = `inbox-tag ${tag.cls}`;
+    }
+    els.tagMenu?.querySelectorAll('[data-client-tag]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.clientTag === tag.id);
+    });
+  }
+
+  async function setClientTag(tagId) {
+    const chat = selectedChat();
+    if (!chat?.id) return;
+    const known = CLIENT_TAGS.some((item) => item.id === tagId);
+    if (!known) return;
+    closeTagMenu();
+    await saveChatPatch(chat.id, { clientTag: tagId });
+    paintClientTag(state.chats[chat.id]);
+  }
+
+  async function markDealDone(chatId, stamp) {
+    const id = String(chatId || '');
+    const key = String(stamp || 'paid');
+    if (!id) return;
+    const chat = state.chats[id];
+    if (!chat) {
+      state.pendingPaidTags[id] = key;
+      return;
+    }
+    if (String(chat.clientTagPaidAt || '') === key) return;
+    await saveChatPatch(id, { clientTag: 'done', clientTagPaidAt: key });
+    if (state.selectedId === id) paintClientTag(state.chats[id]);
+  }
+
+  function flushPaidTag(chatId) {
+    const key = state.pendingPaidTags[chatId];
+    if (!key) return;
+    delete state.pendingPaidTags[chatId];
+    markDealDone(chatId, key).catch(() => {});
+  }
+
+  function watchPaidDeals() {
+    if (!firebase?.database || state.paidWatch) return;
+    state.paidWatch = true;
+    firebase.database().ref('paymentHolds').on('value', (snap) => {
+      Object.values(snap.val() || {}).forEach((hold) => {
+        if (hold?.status === 'paid' && hold.inboxChatId) {
+          markDealDone(hold.inboxChatId, hold.paidAt || hold.saleId || hold.id).catch(() => {});
+        }
+      });
+    });
   }
 
   function previewText(c) {
@@ -564,12 +631,7 @@
             ? chat.closedByName || chat.assigneeName || '—'
             : 'Не назначен';
     }
-    if (els.infoPrice) els.infoPrice.textContent = chat.itemPrice || '—';
-
-    const st = statusLabel(chat.status);
-    if (els.infoStatus) {
-      els.infoStatus.innerHTML = `<span class="inbox-tag ${st.cls}">${escapeHtml(st.text)}</span>`;
-    }
+    paintClientTag(chat);
 
     const title = chat.itemTitle || (chat.channel === 'telegram' ? 'Telegram' : 'Объявление Авито');
     if (els.infoTitle) els.infoTitle.textContent = title;
@@ -1679,6 +1741,7 @@
     state.timelineSig = '';
     state.animateNextThread = id;
     closeHandoff();
+    closeTagMenu();
     state.selectedGame = null;
     state.accountHits = [];
     state.gameHits = [];
@@ -2162,11 +2225,13 @@
     const ref = firebase.database().ref('inboxChats');
     ref.on('child_added', (snap) => {
       state.chats[snap.key] = { ...(snap.val() || {}), id: snap.key };
+      flushPaidTag(snap.key);
       tryOpenPendingChat();
       schedule();
     });
     ref.on('child_changed', (snap) => {
       state.chats[snap.key] = { ...(snap.val() || {}), id: snap.key };
+      flushPaidTag(snap.key);
       schedule();
     });
     ref.on('child_removed', (snap) => {
@@ -2180,6 +2245,7 @@
     setTimeout(() => {
       scanUnanswered().catch(() => {});
     }, 4000);
+    watchPaidDeals();
   }
 
   els.tabs?.addEventListener('click', (e) => {
@@ -2836,6 +2902,18 @@
     closeEmoji();
   });
 
+  els.tagBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    els.tagMenu?.classList.toggle('hidden');
+  });
+  els.tagMenu?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-client-tag]');
+    if (!btn) return;
+    e.stopPropagation();
+    setClientTag(btn.dataset.clientTag).catch((err) => toast(err.message || 'Не сохранил статус', 'error'));
+  });
+  document.addEventListener('click', () => closeTagMenu());
+
   window.inboxReply = async function inboxReply(text, chatId) {
     const id = chatId || state.selectedId;
     if (!id) throw new Error('Нет выбранного диалога');
@@ -2849,6 +2927,8 @@
       managerRole: m.role
     });
   };
+
+  window.inboxMarkDealDone = markDealDone;
 
   window.inboxLinkAccount = linkAccountToChat;
 
