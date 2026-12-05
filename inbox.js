@@ -31,7 +31,8 @@
     suggestIndex: -1,
     unsubSnippets: null,
     mediaTried: {},
-    composeImage: null
+    composeImage: null,
+    drafts: {}
   };
 
   const els = {
@@ -451,8 +452,21 @@
     return raw;
   }
 
+  function waitLabel(chat) {
+    if (state.tab !== 'mine' || chat?.status !== 'assigned' || chat.lastDirection !== 'in') return '';
+    const since = Date.parse(chat.awaitingReplySince || chat.updatedAt || '');
+    if (!since) return '';
+    const mins = Math.floor((Date.now() - since) / 60000);
+    if (mins < 1) return '';
+    if (mins < 60) return `ждёт ${mins} мин`;
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return `ждёт ${hours} ч`;
+    return `ждёт ${Math.floor(hours / 24)} д`;
+  }
+
   function renderList() {
     updateCounts();
+    const scroll = els.list ? els.list.scrollTop : 0;
     const list = filtered();
     if (!list.length) {
       els.list.innerHTML = `<div class="inbox-empty-list">${
@@ -496,13 +510,18 @@
               )}" title="${pinned ? 'Открепить' : 'Закрепить'}" role="button"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M14 4v5l2 2v2h-3v7l-1 1-1-1v-7H8v-2l2-2V4h4z"/></svg></span>`
             : '';
         const pinnedCls = state.tab === 'mine' && pinned ? ' is-pinned' : '';
+        const wait = waitLabel(c);
         return `
         <button type="button" class="inbox-item${active}${unreadCls}${pinnedCls}" data-id="${escapeHtml(c.id)}">
           ${avatarBox('inbox-avatar', buyer, buyerAvatarSrc(c))}
           <div class="inbox-item-body">
             <div class="inbox-item-top">
               <strong>${escapeHtml(title)}</strong>
-              <span>${pin}${unread}${when ? `<span class="inbox-list-time">${escapeHtml(when)}</span>` : ''}</span>
+              <span>${pin}${unread}${
+                wait
+                  ? `<span class="inbox-wait" title="Клиент ждёт ответа">${escapeHtml(wait)}</span>`
+                  : ''
+              }${when ? `<span class="inbox-list-time">${escapeHtml(when)}</span>` : ''}</span>
             </div>
             ${sub ? `<div class="inbox-item-sub">${escapeHtml(sub)}</div>` : ''}
             <div class="inbox-item-msg">${escapeHtml(previewText(c))}</div>
@@ -510,6 +529,7 @@
         </button>`;
       })
       .join('');
+    if (els.list) els.list.scrollTop = scroll;
   }
 
   function renderInfo(chat) {
@@ -1618,7 +1638,36 @@
     }
   }
 
+  function draftBucket(id) {
+    if (!state.drafts[id]) state.drafts[id] = { reply: '', note: '', image: null };
+    return state.drafts[id];
+  }
+
+  function rememberDraft() {
+    const id = state.selectedId;
+    if (!id) return;
+    const bucket = draftBucket(id);
+    const mode = state.composeMode === 'note' ? 'note' : 'reply';
+    if (els.composeText) bucket[mode] = els.composeText.value;
+    bucket.image = state.composeImage;
+    if (!bucket.reply && !bucket.note && !bucket.image) delete state.drafts[id];
+  }
+
+  function applyDraft(id) {
+    const bucket = state.drafts[id];
+    const mode = state.composeMode === 'note' ? 'note' : 'reply';
+    if (els.composeText) {
+      els.composeText.value = bucket?.[mode] || '';
+      autoGrowCompose();
+    }
+    state.composeImage = bucket?.image || null;
+    renderComposeImage();
+    hideSuggest();
+  }
+
   function selectChat(id) {
+    if (id === state.selectedId) return;
+    rememberDraft();
     state.selectedId = id;
     state.timelineSig = '';
     state.animateNextThread = id;
@@ -1635,11 +1684,20 @@
     listenMessages(id);
     listenNotes(id);
     renderThread();
+    applyDraft(id);
     maybeAutofillGameFromChat(selectedChat());
   }
 
   function closeChatPane() {
+    rememberDraft();
     state.selectedId = null;
+    if (els.composeText) {
+      els.composeText.value = '';
+      autoGrowCompose();
+    }
+    state.composeImage = null;
+    renderComposeImage();
+    hideSuggest();
     state.timelineSig = '';
     syncUrlWithChat(null);
     els.shell?.classList.remove('info-open');
@@ -1902,6 +1960,7 @@
     if (!item || !els.composeText) return;
     els.composeText.value = item.text;
     hideSuggest();
+    rememberDraft();
     autoGrowCompose();
     els.composeText.focus();
     const len = els.composeText.value.length;
@@ -1910,6 +1969,9 @@
 
   function clearComposeImage() {
     if (state.composeImage?.url) URL.revokeObjectURL(state.composeImage.url);
+    if (state.selectedId && state.drafts[state.selectedId]?.image === state.composeImage) {
+      state.drafts[state.selectedId].image = null;
+    }
     state.composeImage = null;
     if (els.photoInput) els.photoInput.value = '';
     renderComposeImage();
@@ -1917,7 +1979,7 @@
 
   function renderComposeImage() {
     if (!els.photoPreview) return;
-    const image = state.composeImage;
+    const image = state.composeMode === 'note' ? null : state.composeImage;
     if (!image) {
       els.photoPreview.classList.add('hidden');
       els.photoPreview.innerHTML = '';
@@ -1942,6 +2004,7 @@
     }
     clearComposeImage();
     state.composeImage = { file, url: URL.createObjectURL(file) };
+    if (state.selectedId) draftBucket(state.selectedId).image = state.composeImage;
     renderComposeImage();
   }
 
@@ -2103,6 +2166,7 @@
     });
     setInterval(() => {
       scanUnanswered().catch(() => {});
+      renderList();
     }, 30000);
     setTimeout(() => {
       scanUnanswered().catch(() => {});
@@ -2571,9 +2635,16 @@
 
   els.modeTabs?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-mode]');
-    if (!btn || btn.classList.contains('hidden')) return;
+    if (!btn || btn.classList.contains('hidden') || btn.dataset.mode === state.composeMode) return;
+    rememberDraft();
     state.composeMode = btn.dataset.mode;
     syncComposeMode();
+    const bucket = state.selectedId ? state.drafts[state.selectedId] : null;
+    if (els.composeText) {
+      els.composeText.value = bucket?.[state.composeMode === 'note' ? 'note' : 'reply'] || '';
+      autoGrowCompose();
+    }
+    renderComposeImage();
     hideSuggest();
     els.composeText?.focus();
   });
@@ -2596,6 +2667,7 @@
   });
   els.composeText?.addEventListener('input', () => {
     autoGrowCompose();
+    rememberDraft();
     updateSuggestFromInput();
   });
   els.composeText?.addEventListener('keydown', (e) => {

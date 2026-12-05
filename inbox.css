@@ -452,6 +452,19 @@ body.dark-theme .inbox-pin.is-on {
   font-weight: 600;
 }
 
+.inbox-wait {
+  color: var(--ib-faint);
+  font-size: 0.68rem;
+  font-weight: 500;
+  white-space: nowrap;
+  opacity: 0.85;
+}
+
+.inbox-item.has-unread .inbox-wait {
+  color: var(--ib-faint);
+  font-weight: 500;
+}
+
 .inbox-item.has-unread .inbox-list-time {
   color: var(--ib-accent);
   font-weight: 800;
