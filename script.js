@@ -388,6 +388,15 @@ window.onclick = function(event) {
 }
 
 // Функция для обновления бейджа с уведомлениями
+function inboxPeopleWriting(chats) {
+    const cutoff = Date.now() - 48 * 60 * 60 * 1000;
+    return chats.filter((chat) => {
+        if (Number(chat?.unread) <= 0) return false;
+        const at = Date.parse(chat?.updatedAt || '');
+        return Number.isFinite(at) && at >= cutoff;
+    });
+}
+
 function paintMenuBadge(count) {
     const total = Number(count) || 0;
     const text = total > 99 ? '99+' : String(total);
@@ -452,7 +461,7 @@ function watchInboxMenuBadge() {
     let prev = 0;
     firebase.database().ref('inboxChats').on('value', (snapshot) => {
         const chats = Object.values(snapshot.val() || {});
-        const waiting = chats.filter((chat) => Number(chat?.unread) > 0);
+        const waiting = inboxPeopleWriting(chats);
         const count = waiting.length;
         window.__inboxUnreadChats = count;
         paintMenuBadge(count);
@@ -766,13 +775,21 @@ function initMobileMenu() {
 // Обновление состояния бургер-кнопки
 function updateBurgerButton() {
     const burgerBtn = document.querySelector('.burger-btn');
-    if (burgerBtn) {
+    if (!burgerBtn) return;
+    if (!burgerBtn.querySelector('.burger-icon')) {
         burgerBtn.innerHTML = `
-            <span></span>
-            <span></span>
-            <span></span>
+            <div class="burger-icon"><span></span><span></span><span></span></div>
+            <div class="burger-badge" id="menuBadge" style="display: none;"></div>
+            <div class="burger-label">Меню</div>
         `;
+    } else if (!burgerBtn.querySelector('#menuBadge')) {
+        const badge = document.createElement('div');
+        badge.className = 'burger-badge';
+        badge.id = 'menuBadge';
+        badge.style.display = 'none';
+        burgerBtn.appendChild(badge);
     }
+    paintMenuBadge(window.__inboxUnreadChats || 0);
 }
 
 // Функция синхронизации

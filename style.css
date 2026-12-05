@@ -3217,15 +3217,18 @@ body.dark-theme .autocomplete-item:hover {
 
 .burger-badge {
     position: absolute;
-    top: -5px;
-    right: -5px;
-    background: linear-gradient(135deg, #f72585 0%, #e63946 100%);
+    top: -8px;
+    right: -8px;
+    background: #e11d48;
     color: white;
-    font-size: 0.7rem;
+    font-size: 12px;
     font-weight: 700;
-    width: 22px;
+    min-width: 22px;
     height: 22px;
-    border-radius: 50%;
+    padding: 0 5px;
+    box-sizing: border-box;
+    border-radius: 999px;
+    border: 2px solid #0b1220;
     display: flex;
     align-items: center;
     justify-content: center;
