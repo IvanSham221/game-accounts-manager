@@ -503,7 +503,8 @@ async function cancelPaymentHold(hold) {
 
 function refreshOpenSearch() {
     const cached = window.lastPositionSearch;
-    if (cached && typeof displaySearchResults === 'function') {
+    const searchMovedOn = cached && cached.seq != null && cached.seq !== window.__managerSearchSeq;
+    if (cached && !searchMovedOn && typeof displaySearchResults === 'function') {
         displaySearchResults(cached.accounts, cached.title, { animate: false });
     }
     if (typeof window.inboxPaintHolds === 'function') window.inboxPaintHolds();

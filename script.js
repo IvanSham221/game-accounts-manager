@@ -3638,6 +3638,15 @@ function pickManagerGame(index) {
     searchByGame();
 }
 
+function beginManagerSearch() {
+    window.__managerSearchSeq = (window.__managerSearchSeq || 0) + 1;
+    return window.__managerSearchSeq;
+}
+
+function managerSearchLive(seq) {
+    return seq === window.__managerSearchSeq;
+}
+
 // ============================================================
 // ПОИСК ПО ИГРЕ
 // ============================================================
@@ -3649,9 +3658,11 @@ async function searchByGame(silent = false, quiet = false) {
         if (!silent) showNotification('Введите название игры для поиска', 'warning');
         return;
     }
-    
+
+    const seq = beginManagerSearch();
     const searchLower = searchTerm.toLowerCase().trim();
     const gameMatches = matchingManagerGames(searchLower);
+    if (!managerSearchLive(seq)) return;
     if (!gameMatches.length) {
         if (!silent) showNotification(`Игра "${searchTerm}" не найдена`, 'error');
         document.getElementById('searchResults').innerHTML = `
@@ -3681,6 +3692,7 @@ async function searchByGame(silent = false, quiet = false) {
     const loadedAccounts = window.loadAccountsOnDemand
         ? await window.loadAccountsOnDemand()
         : await loadAccountsFromFirebase();
+    if (!managerSearchLive(seq)) return;
     if (Array.isArray(loadedAccounts)) {
         accounts = loadedAccounts;
         window.accounts = loadedAccounts;
@@ -3710,6 +3722,7 @@ async function searchByGame(silent = false, quiet = false) {
         console.error('❌ Ошибка загрузки продаж:', error);
         gameSales = [];
     }
+    if (!managerSearchLive(seq)) return;
     
     // ===== СОХРАНЯЕМ В ПАМЯТЬ =====
     window.sales = gameSales;
@@ -3738,8 +3751,10 @@ async function searchByGame(silent = false, quiet = false) {
     updateToggleButtonUI();
     displaySearchResults(gameAccounts, foundGame.name, quiet ? { animate: false } : {});
     
-    searchInput.value = foundGame.name;
-    rememberManagerSearch(foundGame.name);
+    if (searchInput.value.trim().toLowerCase() === searchLower) {
+        searchInput.value = foundGame.name;
+        rememberManagerSearch(foundGame.name);
+    }
     
     if (gameAccounts.length === 0 && !silent) {
         showNotification(`По игре "${foundGame.name}" не найдено аккаунтов`, 'info');
@@ -4102,12 +4117,14 @@ function setupGameSelectListener() {
 }
 
 async function searchByLogin() {
-    const loginSearch = document.getElementById('managerLogin').value.trim().toLowerCase();
+    const loginInput = document.getElementById('managerLogin');
+    const loginSearch = loginInput.value.trim().toLowerCase();
     
     if (!loginSearch) {
         showNotification('Введите логин для поиска', 'warning');
         return;
     }
+    const seq = beginManagerSearch();
     
     const resultsContainer = document.getElementById('searchResults');
     resultsContainer.innerHTML = `
@@ -4121,6 +4138,7 @@ async function searchByLogin() {
     const loadedAccounts = window.loadAccountsOnDemand
         ? await window.loadAccountsOnDemand()
         : await loadAccountsFromFirebase();
+    if (!managerSearchLive(seq)) return;
     if (Array.isArray(loadedAccounts)) {
         accounts = loadedAccounts;
         window.accounts = loadedAccounts;
@@ -4154,19 +4172,22 @@ async function searchByLogin() {
             const allSales = Object.values(salesObj || {});
             const accountSales = allSales.filter(sale => accountIds.includes(sale.accountId));
             
+            if (!managerSearchLive(seq)) return;
             window.sales = accountSales;
             sales = accountSales;
             
             console.log(`✅ Загружено ${accountSales.length} продаж для аккаунтов`);
-        } else {
+        } else if (managerSearchLive(seq)) {
             window.sales = [];
             sales = [];
         }
     } catch (error) {
         console.error('❌ Ошибка загрузки продаж:', error);
+        if (!managerSearchLive(seq)) return;
         window.sales = [];
         sales = [];
     }
+    if (!managerSearchLive(seq)) return;
     
     const statsBtn = document.getElementById('showStatsBtn');
     if (statsBtn) statsBtn.style.display = 'none';
@@ -4346,7 +4367,11 @@ function compareAccountSeats(a, b) {
 }
 
 function displaySearchResults(accountsList, gameName, options = {}) {
-    window.lastPositionSearch = { accounts: accountsList, title: gameName };
+    window.lastPositionSearch = {
+        accounts: accountsList,
+        title: gameName,
+        seq: window.__managerSearchSeq || 0
+    };
     const resultsContainer = document.getElementById('searchResults');
     const animateCards = options.animate !== false;
     if (resultsContainer) {
@@ -7485,7 +7510,8 @@ function forgetSaleLocally(saleId) {
 
 function redrawAfterSaleDelete() {
     const saved = window.lastPositionSearch;
-    if (saved && Array.isArray(saved.accounts) && document.getElementById('searchResults')) {
+    const searchMovedOn = saved && saved.seq != null && saved.seq !== window.__managerSearchSeq;
+    if (!searchMovedOn && saved && Array.isArray(saved.accounts) && document.getElementById('searchResults')) {
         displaySearchResults(saved.accounts, saved.title || '', { animate: false });
         if (typeof updateToggleButtonUI === 'function') updateToggleButtonUI();
     }
@@ -9965,29 +9991,33 @@ async function performUnifiedSearch() {
 // ПРЯМОЙ ПОИСК ПО ЛОГИНУ (ДЛЯ УНИВЕРСАЛЬНОГО ПОИСКА)
 // ============================================================
 async function searchByLoginDirect(loginSearch) {
+    const seq = beginManagerSearch();
+    const needle = String(loginSearch || '').trim();
     const resultsContainer = document.getElementById('searchResults');
     resultsContainer.innerHTML = `
         <div style="text-align: center; padding: 40px; color: #64748b;">
             <div style="font-size: 2em; margin-bottom: 15px;">⏳</div>
-            <div>Поиск аккаунта "${loginSearch}"...</div>
+            <div>Поиск аккаунта "${needle}"...</div>
         </div>
     `;
     
     if (accounts.length === 0) {
         await loadAccountsFromFirebase();
     }
+    if (!managerSearchLive(seq)) return;
     
     const foundAccounts = accounts.filter(acc =>
-        String(acc.psnLogin || '').toLowerCase().includes(loginSearch.toLowerCase())
+        String(acc.psnLogin || '').toLowerCase().includes(needle.toLowerCase())
     );
     
     if (foundAccounts.length === 0) {
+        if (!managerSearchLive(seq)) return;
         resultsContainer.innerHTML = `
             <div class="empty">
-                <h3>Аккаунты с логином "${loginSearch}" не найдены</h3>
+                <h3>Аккаунты с логином "${needle}" не найдены</h3>
             </div>
         `;
-        showNotification(`Аккаунты с логином "${loginSearch}" не найдены`, 'info');
+        showNotification(`Аккаунты с логином "${needle}" не найдены`, 'info');
         return;
     }
     
@@ -9997,6 +10027,7 @@ async function searchByLoginDirect(loginSearch) {
     try {
         const db = firebaseSync ? firebaseSync.db : firebase.database();
         const snapshot = await db.ref('sales').once('value');
+        if (!managerSearchLive(seq)) return;
         
         if (snapshot.exists()) {
             const salesObj = snapshot.val();
@@ -10013,16 +10044,18 @@ async function searchByLoginDirect(loginSearch) {
         }
     } catch (error) {
         console.error('❌ Ошибка загрузки продаж:', error);
+        if (!managerSearchLive(seq)) return;
         window.sales = [];
         sales = [];
     }
+    if (!managerSearchLive(seq)) return;
     
     const statsBtn = document.getElementById('showStatsBtn');
     if (statsBtn) statsBtn.style.display = 'none';
     
     document.getElementById('statsSection').style.display = 'none';
     
-    displaySearchResults(foundAccounts, `по логину "${loginSearch}"`, { includeSold: true });
+    displaySearchResults(foundAccounts, `по логину "${needle}"`, { includeSold: true });
     updateToggleButtonUI();
 }
 
