@@ -231,36 +231,6 @@
                 <div class="empty">Загрузка работников...</div>
             </div>
         </div>
-        
-        <!-- Инструменты отладки -->
-        <div class="section" style="background: #f8f9fa; border: 1px solid #dee2e6;">
-            <h3>🛠️ Инструменты отладки</h3>
-            
-            <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 15px;">
-                <button onclick="forceSyncWorkers()" class="btn btn-primary">
-                    🔄 Принудительная синхронизация
-                </button>
-                
-                <button onclick="checkWorkersStatus()" class="btn btn-info">
-                    🔍 Проверить статус
-                </button>
-                
-                <button onclick="backupWorkers()" class="btn btn-success">
-                    💾 Создать бэкап
-                </button>
-            </div>
-            
-            <div id="debugInfo" style="margin-top: 15px; padding: 15px; background: white; border-radius: 8px; border: 1px solid #dee2e6; font-family: monospace; font-size: 12px; max-height: 200px; overflow-y: auto;">
-                <div style="color: #6c757d; text-align: center;">
-                    Здесь будет информация отладки
-                </div>
-            </div>
-        </div>
-    </div>
-    
-    <!-- Кнопка дебага -->
-    <div class="debug-panel">
-        <button onclick="dumpWorkersDebug()" class="debug-btn">🐛 Дебаг</button>
     </div>
 
     <div id="editWorkerModal" class="modal">
@@ -282,7 +252,7 @@
                 <label for="editWorkerPassword" style="display: block; margin-bottom: 8px; font-weight: 600;">Пароль:</label>
                 <input type="password" id="editWorkerPassword" class="input" placeholder="Оставьте пустым, чтобы не менять">
                 <div style="font-size: 0.85em; color: #64748b; margin-top: 5px;">
-                    Если нужно сменить пароль - введите новый
+                    Новый пароль сразу закроет все входы этого работника
                 </div>
             </div>
             
@@ -300,7 +270,7 @@
                     <span style="font-weight: 600;">Активен</span>
                 </label>
                 <div style="font-size: 0.85em; color: #64748b; margin-top: 5px;">
-                    Неактивные работники не могут войти в систему
+                    Если снять галочку или сменить роль, открытые входы закроются
                 </div>
             </div>
             
@@ -315,7 +285,7 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
     <script src="firebase.js?v=20261108"></script>
-    <script src="security.js"></script>
+    <script src="security.js?v=20261207sess"></script>
     <script src="script.js?v=20261206help"></script>
 <script src="payments.js?v=20261130chat"></script>
     
@@ -371,9 +341,6 @@
             initMobileMenu();
             loadWorkers();
             setupWorkersListener();
-            
-            // Начинаем мониторинг
-            startWorkersMonitoring();
         });
         
         // ==================== РАБОТНИКИ ====================
@@ -438,34 +405,9 @@
                 return;
             }
             
-            // Получаем статистику продаж для каждого работника
-            const sales = JSON.parse(localStorage.getItem('sales') || '[]');
-            const workerStats = {};
-            
-            sales.forEach(sale => {
-                if (sale.soldBy && sale.soldBy !== 'unknown') {
-                    if (!workerStats[sale.soldBy]) {
-                        workerStats[sale.soldBy] = {
-                            sales: 0,
-                            revenue: 0,
-                            lastSale: null
-                        };
-                    }
-                    workerStats[sale.soldBy].sales++;
-                    workerStats[sale.soldBy].revenue += sale.price;
-                    
-                    const saleDate = new Date(sale.datetime || sale.timestamp);
-                    if (!workerStats[sale.soldBy].lastSale || saleDate > new Date(workerStats[sale.soldBy].lastSale)) {
-                        workerStats[sale.soldBy].lastSale = sale.datetime || sale.timestamp;
-                    }
-                }
-            });
-            
             workersList.innerHTML = workers.map(worker => {
-                const stats = workerStats[worker.username] || { sales: 0, revenue: 0, lastSale: null };
                 const isAdmin = worker.role === 'admin';
                 const isActive = worker.active !== false;
-                const avgCheck = stats.sales > 0 ? Math.round(stats.revenue / stats.sales) : 0;
                 
                 return `
                     <div class="worker-card">
@@ -488,29 +430,6 @@
                                 </div>
                             </div>
                         </div>
-                        
-                        ${stats.sales > 0 ? `
-                            <div class="worker-stats">
-                                <div class="stat-item">
-                                    <div class="stat-value">${stats.sales}</div>
-                                    <div class="stat-label">Продаж</div>
-                                </div>
-                                <div class="stat-item">
-                                    <div class="stat-value">${stats.revenue} ₽</div>
-                                    <div class="stat-label">Выручка</div>
-                                </div>
-                                <div class="stat-item">
-                                    <div class="stat-value">${avgCheck} ₽</div>
-                                    <div class="stat-label">Средний чек</div>
-                                </div>
-                                ${stats.lastSale ? `
-                                    <div class="stat-item">
-                                        <div class="stat-value">${new Date(stats.lastSale).toLocaleDateString('ru-RU')}</div>
-                                        <div class="stat-label">Последняя продажа</div>
-                                    </div>
-                                ` : ''}
-                            </div>
-                        ` : ''}
                         
                         <div style="display: flex; gap: 10px; margin-top: 15px; flex-wrap: wrap;">
                             <button class="btn btn-primary btn-small" onclick="editWorker('${worker.username}')">
@@ -543,22 +462,6 @@
                 `;
             }).join('');
         }
-
-        function fixHashPassword(password) {
-    if (!password) return '';
-    
-    // ПРОСТОЙ И СТАБИЛЬНЫЙ хеш
-    const salt = '@PSHub_Fixed';
-    let hash = 0;
-    
-    const salted = salt + password;
-    for (let i = 0; i < salted.length; i++) {
-        hash = ((hash << 5) - hash) + salted.charCodeAt(i);
-    }
-    
-    // Всегда возвращаем одинаковый результат
-    return 'fix_' + Math.abs(hash).toString(36);
-}
         
         // Добавить работника
         async function addWorker() {
@@ -606,46 +509,17 @@
         return;
     }
     
-    // ФИКСИРОВАННАЯ функция хеширования - ВСЕГДА одинаковый результат
-    function fixedHashPassword(password) {
-        if (!password) return '';
-        
-        // Простой и стабильный алгоритм
-        const salt = '@PSHub_Fixed_Salt_2025';
-        let hash = 0;
-        
-        // Добавляем соль ДО пароля (это важно!)
-        const saltedPassword = salt + password;
-        
-        for (let i = 0; i < saltedPassword.length; i++) {
-            const charCode = saltedPassword.charCodeAt(i);
-            hash = ((hash << 5) - hash) + charCode;
-            hash = Math.abs(hash & hash); // Делаем положительным
-        }
-        
-        // Всегда одинаковый формат
-        return 'pshub_' + hash.toString(36) + '_' + password.length;
-    }
-    
-    console.log('🔐 Хеширование пароля...');
-    console.log('Оригинальный пароль:', password);
-    const passwordHash = fixedHashPassword(password);
-    console.log('Хеш пароля:', passwordHash);
-    
-    // Проверяем что хеш стабильный
-    const testHash = fixedHashPassword(password);
-    if (passwordHash !== testHash) {
-        console.error('❌ ОШИБКА: Хеш нестабильный!');
-        showDebugInfo('❌ Ошибка системы безопасности!', 'error');
+    if (!security || typeof security.hashPassword !== 'function') {
+        showDebugInfo('❌ Не удалось сохранить пароль', 'error');
         return;
     }
+    const passwordHash = security.hashPassword(password);
     
-    // Создаем работника с ВСЕМИ необходимыми полями
     const newWorker = {
         id: Date.now(),
         name: name,
         username: username,
-        password: passwordHash, // ← ИСПРАВЛЕННЫЙ хеш!
+        password: passwordHash,
         role: 'worker',
         active: active,
         created: new Date().toLocaleDateString('ru-RU'),
@@ -653,190 +527,32 @@
         timestamp: new Date().toISOString(),
         lastUpdated: new Date().toISOString(),
         lastLogin: null,
-        
-        // Дополнительные поля для совместимости
+        authEpoch: Date.now(),
         permissions: {
             canSell: true,
             canViewAccounts: true,
             canAddComments: true,
             canViewReports: true
         },
-        
-        // Информация для отладки
-        passwordSet: true,
-        hashMethod: 'fixed_v1',
-        originalPasswordLength: password.length
+        passwordSet: true
     };
     
-    console.log('🆕 Новый работник:', {
-        username: newWorker.username,
-        name: newWorker.name,
-        passwordLength: password.length,
-        hash: passwordHash.substring(0, 20) + '...'
-    });
-    
-    // 2. Проверяем что пароль можно проверить
-    console.log('🧪 Тестирую проверку пароля...');
-    const testLogin = security.validateLogin(username, password);
-    console.log('Результат теста входа:', testLogin);
-    
-    // 3. Добавляем в массив
     workers.push(newWorker);
-    
-    // 4. Сохраняем в localStorage
     localStorage.setItem('workers', JSON.stringify(workers));
-    console.log('✅ Сохранено в localStorage, теперь работников:', workers.length);
     
-    // 5. Сохраняем в Firebase
     try {
-        const db = firebase.database();
-        
-        // Сохраняем отдельного работника
-        await db.ref('workers/' + username).set(newWorker);
-        console.log('✅ Работник сохранен в Firebase под ключом:', username);
-        
-        showDebugInfo(`✅ Работник "${name}" успешно добавлен! 👷`, 'success');
-        showDebugInfo(`Логин: <strong>${username}</strong> | Пароль: <strong>${password}</strong>`, 'info');
-        
-        // Тест входа через 2 секунды
-        setTimeout(() => {
-            console.log('🧪 Авто-тест входа...');
-            const autoTest = security.validateLogin(username, password);
-            console.log('Авто-тест результата:', autoTest);
-            
-            if (autoTest.success) {
-                showDebugInfo('✅ Тест входа прошел успешно!', 'success');
-            } else {
-                showDebugInfo('⚠️ Тест входа не прошел: ' + (autoTest.error || 'неизвестная ошибка'), 'warning');
-            }
-        }, 2000);
-        
+        await firebase.database().ref('workers/' + username).set(newWorker);
+        showDebugInfo(`✅ Работник "${name}" добавлен. Логин: ${username}`, 'success');
     } catch (error) {
         console.error('❌ Ошибка Firebase:', error);
-        showDebugInfo(`⚠️ Работник "${name}" добавлен локально (Firebase ошибка)`, 'warning');
-        showDebugInfo(`Логин: ${username} | Пароль: ${password}`, 'info');
+        showDebugInfo(`⚠️ Работник "${name}" добавлен только на этом компьютере`, 'warning');
     }
     
-    // 6. Очищаем форму
     document.getElementById('workerName').value = '';
     document.getElementById('workerLogin').value = '';
     document.getElementById('workerPassword').value = '';
     document.getElementById('workerConfirmPassword').value = '';
-    
-    // 7. Обновляем список
     displayWorkers();
-    
-    // 8. Мониторинг сохранности
-    monitorWorkerPresence(username, name, password);
-    
-    // 9. Создаем кнопку быстрого теста
-    createTestButton(username, password);
-}
-
-function createTestButton(username, password) {
-    // Удаляем старую кнопку если есть
-    const oldButton = document.getElementById('testLoginButton');
-    if (oldButton) oldButton.remove();
-    
-    // Создаем новую кнопку
-    const testButton = document.createElement('button');
-    testButton.id = 'testLoginButton';
-    testButton.className = 'btn btn-success';
-    testButton.style.cssText = `
-        position: fixed;
-        bottom: 80px;
-        right: 20px;
-        z-index: 1001;
-        padding: 12px 20px;
-        font-weight: bold;
-        box-shadow: 0 4px 12px rgba(40, 167, 69, 0.3);
-    `;
-    testButton.innerHTML = '🔑 Тест входа';
-    
-    testButton.onclick = function() {
-        console.log('🧪 Ручной тест входа...');
-        
-        // Пробуем войти
-        const result = security.validateLogin(username, password);
-        console.log('Результат:', result);
-        
-        if (result.success) {
-            showDebugInfo('✅ ВХОД УСПЕШЕН! Работник может войти в систему.', 'success');
-            
-            // Предлагаем сразу войти
-            if (confirm(`Успешный тест!\n\nХотите войти как "${result.user.name}"?`)) {
-                security.startSession(result.user);
-                window.location.href = 'manager.html';
-            }
-        } else {
-            showDebugInfo(`❌ ОШИБКА ВХОДА: ${result.error || 'Неизвестная ошибка'}`, 'error');
-            
-            // Показываем детали для отладки
-            const workers = JSON.parse(localStorage.getItem('workers') || '[]');
-            const worker = workers.find(w => w.username === username);
-            
-            if (worker) {
-                console.log('Детали работника:', worker);
-                console.log('Ожидаемый хеш пароля:', fixedHashPassword(password));
-                console.log('Фактический хеш:', worker.password);
-            }
-        }
-    };
-    
-    document.body.appendChild(testButton);
-    
-    // Автоудаление через 2 минуты
-    setTimeout(() => {
-        if (testButton.parentNode) {
-            testButton.remove();
-        }
-    }, 120000);
-}
-
-function fixAllWorkersPasswords() {
-    if (!confirm('Исправить пароли ВСЕХ работников?\n\nВсе пароли будут изменены на "1234".')) {
-        return;
-    }
-    
-    const workers = JSON.parse(localStorage.getItem('workers') || '[]');
-    let fixedCount = 0;
-    
-    workers.forEach(worker => {
-        // Пропускаем администраторов
-        if (worker.role === 'admin') return;
-        
-        // Исправляем пароль
-        worker.password = fixedHashPassword('1234');
-        worker.passwordFixed = true;
-        worker.fixedAt = new Date().toISOString();
-        worker.originalPassword = '1234 (исправлен)';
-        fixedCount++;
-    });
-    
-    localStorage.setItem('workers', JSON.stringify(workers));
-    
-    // Синхронизируем с Firebase
-    if (firebase) {
-        const workersObj = {};
-        workers.forEach(w => workersObj[w.username] = w);
-        firebase.database().ref('workers').update(workersObj);
-    }
-    
-    // Обновляем список
-    workers = workers;
-    displayWorkers();
-    
-    showDebugInfo(`✅ Исправлено ${fixedCount} работников!\nТеперь все могут войти с паролем: 1234`, 'success');
-    
-    // Создаем список для вывода
-    let workerList = '';
-    workers.forEach(w => {
-        if (w.passwordFixed) {
-            workerList += `${w.name} (${w.username}) - пароль: 1234\n`;
-        }
-    });
-    
-    alert(`Пароли исправлены!\n\n${workerList}\nТеперь работники могут войти в систему.`);
 }
         
         // Изменить статус работника
@@ -852,20 +568,21 @@ function fixAllWorkersPasswords() {
                 return;
             }
             
+            const authEpoch = Date.now();
             workers[workerIndex].active = active;
+            workers[workerIndex].authEpoch = authEpoch;
             workers[workerIndex].lastUpdated = new Date().toISOString();
             
-            // Сохраняем локально
             localStorage.setItem('workers', JSON.stringify(workers));
             
-            // Сохраняем в Firebase
             try {
                 await firebase.database().ref('workers/' + username).update({
                     active: active,
-                    lastUpdated: new Date().toISOString()
+                    authEpoch: authEpoch,
+                    lastUpdated: workers[workerIndex].lastUpdated
                 });
                 
-                showDebugInfo(`✅ Статус работника изменен!`, 'success');
+                showDebugInfo(active ? '✅ Работник снова может войти' : '✅ Работник вышел на всех устройствах', 'success');
                 displayWorkers();
                 
             } catch (error) {
@@ -887,25 +604,31 @@ function fixAllWorkersPasswords() {
                 return;
             }
             
-            if (confirm(`Сбросить пароль для ${worker.name}?`)) {
+            if (confirm(`Сбросить пароль для ${worker.name}?\nВсе его входы закроются.`)) {
                 const workerIndex = workers.findIndex(w => w.username === username);
+                const authEpoch = Date.now();
+                const passwordHash = security.hashPassword(newPassword);
                 
-                workers[workerIndex].password = security.hashPassword(newPassword);
+                workers[workerIndex].password = passwordHash;
+                workers[workerIndex].authEpoch = authEpoch;
+                workers[workerIndex].passwordChanged = true;
+                workers[workerIndex].passwordChangedAt = new Date().toISOString();
                 workers[workerIndex].lastUpdated = new Date().toISOString();
                 
-                // Сохраняем локально
                 localStorage.setItem('workers', JSON.stringify(workers));
                 
-                // Сохраняем в Firebase
                 firebase.database().ref('workers/' + username).update({
-                    password: security.hashPassword(newPassword),
-                    lastUpdated: new Date().toISOString()
+                    password: passwordHash,
+                    authEpoch: authEpoch,
+                    passwordChanged: true,
+                    passwordChangedAt: workers[workerIndex].passwordChangedAt,
+                    lastUpdated: workers[workerIndex].lastUpdated
                 }).then(() => {
-                    showDebugInfo('✅ Пароль успешно сброшен! 🔑', 'success');
+                    showDebugInfo('✅ Пароль сброшен, старые входы закрыты', 'success');
                     displayWorkers();
                 }).catch(error => {
                     console.error('❌ Ошибка Firebase:', error);
-                    showDebugInfo('⚠️ Пароль сброшен локально', 'warning');
+                    showDebugInfo('⚠️ Пароль сброшен только на этом компьютере', 'warning');
                     displayWorkers();
                 });
             }
@@ -1029,276 +752,59 @@ function fixAllWorkersPasswords() {
             }
         }
         
-        // ==================== ИНСТРУМЕНТЫ ОТЛАДКИ ====================
-        
-        // Принудительная синхронизация
-        async function forceSyncWorkers() {
-            showDebugInfo('🔄 Начинаю принудительную синхронизацию...', 'info');
-            
-            try {
-                const db = firebase.database();
-                const workersObj = {};
-                
-                workers.forEach(w => {
-                    workersObj[w.username] = w;
-                });
-                
-                await db.ref('workers').update(workersObj);
-                showDebugInfo(`✅ ${workers.length} работников синхронизированы с Firebase`, 'success');
-                
-            } catch (error) {
-                showDebugInfo(`❌ Ошибка: ${error.message}`, 'error');
-            }
-        }
-        
-        // Проверить статус
-        function checkWorkersStatus() {
-            const localCount = workers.length;
-            
-            firebase.database().ref('workers').once('value').then(snap => {
-                const fbData = snap.val() || {};
-                const fbCount = Object.keys(fbData).length;
-                
-                const info = `
-                    <strong>📊 Статус синхронизации:</strong><br>
-                    📁 Локально: ${localCount} работников<br>
-                    🔥 Firebase: ${fbCount} работников<br>
-                    ${localCount === fbCount ? '✅ Синхронизация в порядке' : '⚠️ Расхождение в данных!'}
-                    <br><br>
-                    <strong>Локальные работники (${localCount}):</strong><br>
-                    ${workers.map(w => `• ${w.name} (${w.username}) - ${w.active ? '✅' : '❌'}`).join('<br>') || 'Нет работников'}
-                `;
-                
-                showDebugInfo(info, 'info');
-            }).catch(error => {
-                showDebugInfo(`❌ Ошибка проверки Firebase: ${error.message}`, 'error');
-            });
-        }
-        
-        // Создать бэкап
-        function backupWorkers() {
-            const backup = {
-                date: new Date().toISOString(),
-                count: workers.length,
-                workers: workers
-            };
-            
-            const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `workers_backup_${new Date().toISOString().split('T')[0]}.json`;
-            a.click();
-            
-            showDebugInfo(`✅ Бэкап создан (${workers.length} работников)`, 'success');
-        }
-        
-        // Показать информацию отладки
         function showDebugInfo(message, type = 'info') {
-            const debugInfo = document.getElementById('debugInfo');
-            const time = new Date().toLocaleTimeString();
-            
-            let color = '#6c757d';
-            if (type === 'success') color = '#28a745';
-            if (type === 'error') color = '#dc3545';
-            if (type === 'warning') color = '#ffc107';
-            if (type === 'info') color = '#17a2b8';
-            
-            debugInfo.innerHTML = `
-                <div style="color: ${color}; margin-bottom: 5px;">
-                    <strong>[${time}]</strong> ${message}
-                </div>
-                ${debugInfo.innerHTML}
-            `;
-            
-            // Автоочистка через 30 секунд
-            setTimeout(() => {
-                const divs = debugInfo.querySelectorAll('div');
-                if (divs.length > 10) {
-                    debugInfo.removeChild(divs[divs.length - 1]);
-                }
-            }, 30000);
+            const text = String(message || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+            if (!text || typeof showNotification !== 'function') return;
+            const kind = type === 'error' || type === 'success' || type === 'warning' ? type : 'info';
+            showNotification(text, kind, 4000);
         }
         
-        // Мониторинг сохранности работника
-        function monitorWorkerPresence(username, name, password) {
-    console.log(`👁️ Начинаю мониторинг работника ${username}...`);
-    
-    let checks = 0;
-    const maxChecks = 15; // 30 секунд (15 * 2 секунды)
-    const testPassword = password;
-    
-    const interval = setInterval(() => {
-        checks++;
-        
-        // Проверяем наличие в localStorage
-        const currentWorkers = JSON.parse(localStorage.getItem('workers') || '[]');
-        const existsLocally = currentWorkers.find(w => w.username === username);
-        
-        // Проверяем возможность входа
-        const canLogin = security.validateLogin(username, testPassword).success;
-        
-        console.log(`[${checks}] ${username}:`);
-        console.log('  - В localStorage:', existsLocally ? '✅ есть' : '❌ нет');
-        console.log('  - Может войти:', canLogin ? '✅ да' : '❌ нет');
-        
-        if (!existsLocally) {
-            console.error(`🚨 РАБОТНИК ${username} ПРОПАЛ ИЗ LOCALSTORAGE!`);
-            showDebugInfo(`🚨 "${name}" пропал из localStorage!`, 'error');
-            
-            // Пытаемся восстановить
-            if (workers.find(w => w.username === username)) {
-                localStorage.setItem('workers', JSON.stringify(workers));
-                console.log('🔄 Работник восстановлен из памяти');
-            }
+        function workerStamp(worker) {
+            const epoch = Number(worker && worker.authEpoch) || 0;
+            const updated = Date.parse(worker && worker.lastUpdated) || 0;
+            return Math.max(epoch, updated);
         }
         
-        if (!canLogin) {
-            console.warn(`⚠️ Невозможно войти под ${username}`);
-            
-            // Проверяем хеш
-            const worker = currentWorkers.find(w => w.username === username);
-            if (worker) {
-                console.log('  Хеш в базе:', worker.password);
-                console.log('  Ожидаемый хеш:', fixedHashPassword(testPassword));
-            }
-        }
-        
-        if (checks >= maxChecks) {
-            clearInterval(interval);
-            console.log('👁️ Мониторинг завершен');
-            
-            // Финальный тест
-            const finalTest = security.validateLogin(username, testPassword);
-            if (finalTest.success) {
-                showDebugInfo(`🎉 Работник "${name}" полностью готов к использованию!`, 'success');
-            } else {
-                showDebugInfo(`⚠️ Работник "${name}" создан, но есть проблемы со входом`, 'warning');
-            }
-        }
-    }, 2000);
-}
-        
-        // Начать мониторинг работников
-        function startWorkersMonitoring() {
-            // Мониторим изменения каждые 5 секунд
-            setInterval(() => {
-                const currentWorkers = JSON.parse(localStorage.getItem('workers') || '[]');
-                const currentCount = currentWorkers.length;
-                
-                if (currentCount !== workers.length) {
-                    console.log(`📈 Изменение количества работников: было ${workers.length}, стало ${currentCount}`);
-                    
-                    if (currentCount < workers.length) {
-                        // Кто-то пропал
-                        const lostWorkers = workers.filter(w => 
-                            !currentWorkers.find(cw => cw.username === w.username)
-                        );
-                        
-                        if (lostWorkers.length > 0) {
-                            console.warn('🚨 Потерянные работники:', lostWorkers.map(w => w.username));
-                            showDebugInfo(`🚨 Потеряно ${lostWorkers.length} работников!`, 'error');
-                        }
-                    }
-                    
-                    // Обновляем наш массив
-                    workers = currentWorkers;
-                }
-            }, 5000);
-        }
-        
-        // Настроить слушатель работников
         function setupWorkersListener() {
             try {
-                // Отключаем старый слушатель если есть
                 if (workersListener) {
                     firebase.database().ref('workers').off('value', workersListener);
                 }
                 
-                // Включаем новый слушатель с задержкой
                 workersListener = firebase.database().ref('workers').on('value', (snapshot) => {
-                    console.log('👂 Firebase слушатель сработал');
-                    
-                    // Добавляем задержку 5 секунд
-                    setTimeout(() => {
-                        if (snapshot.exists()) {
-                            const workersObj = snapshot.val();
-                            const firebaseWorkers = Object.values(workersObj || {});
-                            
-                            console.log(`🔄 Получено ${firebaseWorkers.length} работников из Firebase`);
-                            
-                            // Объединяем данные вместо замены
-                            const localWorkers = JSON.parse(localStorage.getItem('workers') || '[]');
-                            const mergedWorkers = mergeWorkers(localWorkers, firebaseWorkers);
-                            
-                            // Сохраняем объединенный список
-                            localStorage.setItem('workers', JSON.stringify(mergedWorkers));
-                            workers = mergedWorkers;
-                            
-                            // Обновляем UI
-                            displayWorkers();
-                            
-                            showDebugInfo(`🔄 Синхронизировано ${mergedWorkers.length} работников`, 'info');
-                        }
-                    }, 5000); // Задержка 5 секунд
+                    if (!snapshot.exists()) return;
+                    const firebaseWorkers = Object.values(snapshot.val() || {});
+                    const localWorkers = JSON.parse(localStorage.getItem('workers') || '[]');
+                    const mergedWorkers = mergeWorkers(localWorkers, firebaseWorkers);
+                    localStorage.setItem('workers', JSON.stringify(mergedWorkers));
+                    workers = mergedWorkers;
+                    displayWorkers();
                 });
-                
-                console.log('✅ Слушатель работников настроен (с задержкой)');
-                
             } catch (error) {
                 console.error('❌ Ошибка настройки слушателя:', error);
             }
         }
         
-        // Объединить работников
         function mergeWorkers(localWorkers, firebaseWorkers) {
             const workerMap = new Map();
             
-            // Добавляем локальных работников
             localWorkers.forEach(worker => {
-                if (worker.username) {
-                    workerMap.set(worker.username, worker);
-                }
+                if (worker && worker.username) workerMap.set(worker.username, worker);
             });
             
-            // Добавляем/обновляем из Firebase
             firebaseWorkers.forEach(fbWorker => {
-                if (fbWorker.username) {
-                    const existingWorker = workerMap.get(fbWorker.username);
-                    
-                    if (existingWorker) {
-                        // Объединяем, сохраняя локальные пароли
-                        workerMap.set(fbWorker.username, {
-                            ...fbWorker,
-                            password: existingWorker.password || fbWorker.password,
-                            active: existingWorker.active !== undefined ? existingWorker.active : fbWorker.active,
-                            lastSynced: new Date().toISOString()
-                        });
-                    } else {
-                        // Добавляем нового
-                        workerMap.set(fbWorker.username, {
-                            ...fbWorker,
-                            lastSynced: new Date().toISOString()
-                        });
-                    }
+                if (!fbWorker || !fbWorker.username) return;
+                const existingWorker = workerMap.get(fbWorker.username);
+                if (!existingWorker || workerStamp(fbWorker) >= workerStamp(existingWorker)) {
+                    workerMap.set(fbWorker.username, {
+                        ...existingWorker,
+                        ...fbWorker,
+                        lastSynced: new Date().toISOString()
+                    });
                 }
             });
             
             return Array.from(workerMap.values());
-        }
-        
-        // Показать детальную информацию отладки
-        function dumpWorkersDebug() {
-            console.log('=== DEBUG ИНФОРМАЦИЯ ===');
-            console.log('Количество работников:', workers.length);
-            console.log('workers массив:', workers);
-            console.log('localStorage workers:', JSON.parse(localStorage.getItem('workers') || '[]'));
-            
-            firebase.database().ref('workers').once('value').then(snap => {
-                const fbData = snap.val() || {};
-                console.log('Firebase workers:', fbData);
-                console.log('Количество в Firebase:', Object.keys(fbData).length);
-            });
         }
         
         // ==================== МОБИЛЬНОЕ МЕНЮ ====================
@@ -1428,13 +934,15 @@ function fixAllWorkersPasswords() {
                 return;
             }
             
-            // Запоминаем старое имя
-            const oldName = workers[workerIndex].name;
-            const username = workers[workerIndex].username;
+            const previous = workers[workerIndex];
+            const oldName = previous.name;
+            const username = previous.username;
+            const accessChanged = !!newPassword
+                || newRole !== (previous.role || 'worker')
+                || isActive !== (previous.active !== false);
             
-            // Обновляем данные работника
             const updatedWorker = {
-                ...workers[workerIndex],
+                ...previous,
                 name: newName,
                 role: newRole,
                 active: isActive,
@@ -1455,29 +963,37 @@ function fixAllWorkersPasswords() {
                 updatedWorker.passwordChanged = true;
                 updatedWorker.passwordChangedAt = new Date().toISOString();
             }
+            if (!newPassword) {
+                try {
+                    const remoteSnap = await firebase.database().ref('workers/' + username).once('value');
+                    const remote = remoteSnap.val();
+                    if (remote && remote.password) updatedWorker.password = remote.password;
+                    if (!accessChanged && remote && (Number(remote.authEpoch) || 0) > (Number(updatedWorker.authEpoch) || 0)) {
+                        updatedWorker.authEpoch = remote.authEpoch;
+                    }
+                } catch (error) {
+                    console.error('❌ Не удалось сверить работника перед сохранением:', error);
+                }
+            }
+            if (accessChanged) updatedWorker.authEpoch = Date.now();
             
             workers[workerIndex] = updatedWorker;
             localStorage.setItem('workers', JSON.stringify(workers));
             
-            // ===== МАССОВОЕ ОБНОВЛЕНИЕ ПРОДАЖ =====
-            showDebugInfo(`🔄 Обновляю имя в продажах для ${username}...`, 'info');
-            
             const sales = JSON.parse(localStorage.getItem('sales') || '[]');
             let updatedCount = 0;
-            
-            sales.forEach(sale => {
-                if (sale.soldBy === username && sale.soldByName === oldName) {
-                    sale.soldByName = newName;
-                    updatedCount++;
-                }
-            });
+            if (oldName !== newName) {
+                sales.forEach(sale => {
+                    if (sale.soldBy === username && sale.soldByName === oldName) {
+                        sale.soldByName = newName;
+                        updatedCount++;
+                    }
+                });
+            }
             
             if (updatedCount > 0) {
                 localStorage.setItem('sales', JSON.stringify(sales));
                 if (typeof window.sales !== 'undefined') window.sales = sales;
-                showDebugInfo(`✅ Обновлено ${updatedCount} продаж!`, 'success');
-            } else {
-                showDebugInfo(`ℹ️ Нет продаж для обновления`, 'info');
             }
             
             // Синхронизация с Firebase
@@ -1494,12 +1010,9 @@ function fixAllWorkersPasswords() {
                 
                 await db.ref('workers/' + username).update(updatedWorker);
                 
-                showDebugInfo(`✅ Данные синхронизированы с Firebase`, 'success');
-                
-                // Обновляем текущего пользователя если редактируем себя
                 const currentUser = security.getCurrentUser();
-                if (currentUser && currentUser.username === username) {
-                    const updatedUser = { ...currentUser, name: newName, role: newRole };
+                if (currentUser && currentUser.username === username && !accessChanged) {
+                    const updatedUser = { ...currentUser, name: newName };
                     localStorage.setItem('currentUser', JSON.stringify(updatedUser));
                     if (security && security.currentUser) security.currentUser = updatedUser;
                     if (typeof updateNavigation === 'function') updateNavigation();
@@ -1509,7 +1022,9 @@ function fixAllWorkersPasswords() {
                 closeEditWorkerModal();
                 displayWorkers();
                 
-                showDebugInfo(`🎉 Работник "${newName}" успешно обновлен! Обновлено ${updatedCount} продаж.`, 'success');
+                showDebugInfo(accessChanged
+                    ? `Работник «${newName}» обновлён. Старые входы закрыты.`
+                    : `Работник «${newName}» обновлён.`, 'success');
                 
                 // Перезагружаем страницу менеджера если она открыта
                 setTimeout(() => {

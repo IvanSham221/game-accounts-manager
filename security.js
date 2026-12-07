@@ -119,7 +119,8 @@ const SecurityManager = {
                         role: worker.role || 'worker',
                         id: 'worker_' + (worker.id || worker.username),
                         isAdmin: worker.role === 'admin',
-                        created: worker.created
+                        created: worker.created,
+                        authEpoch: Number(worker.authEpoch) || 0
                     }
                 };
             }
@@ -154,7 +155,8 @@ const SecurityManager = {
             isAdmin: user.isAdmin || false,
             loginTime: new Date().toISOString(),
             sessionId: this.createUserHash(user.username, Date.now().toString()),
-            lastActivity: Date.now()
+            lastActivity: Date.now(),
+            authEpoch: Number(user.authEpoch) || 0
         };
 
         try {
@@ -212,7 +214,13 @@ const SecurityManager = {
                     
                     if (!worker || worker.active === false) {
                         console.log('👷 Работник не найден или деактивирован');
-                        this.logout();
+                        this.dropSession(worker ? 'Сессия закрыта: аккаунт деактивирован.' : 'Сессия закрыта: доступ удалён. Войдите снова.');
+                        return false;
+                    }
+                    const remoteEpoch = Number(worker.authEpoch) || 0;
+                    const localEpoch = Number(user.authEpoch) || 0;
+                    if (remoteEpoch > localEpoch) {
+                        this.dropSession('Сессия закрыта: пароль или доступ изменены. Войдите снова.');
                         return false;
                     }
                 } catch (e) {
@@ -371,8 +379,74 @@ const SecurityManager = {
         document.addEventListener('click', () => this.updateSession());
         document.addEventListener('keypress', () => this.updateSession());
         document.addEventListener('scroll', () => this.updateSession());
+
+        this.watchCredentials();
         
         return true;
+    },
+
+    readSession: function() {
+        try {
+            return JSON.parse(localStorage.getItem('currentUser') || 'null');
+        } catch (e) {
+            return null;
+        }
+    },
+
+    builtInAdmin: function(user) {
+        return !!(user && (user.id === 'admin_1' || user.username === 'Ivan'));
+    },
+
+    dropSession: function(notice) {
+        if (this.__droppingSession) return;
+        this.__droppingSession = true;
+        try {
+            sessionStorage.setItem('loginNotice', notice || 'Сессия закрыта. Войдите снова.');
+        } catch (e) {}
+        this.logout();
+    },
+
+    sessionStillAllowed: function(row) {
+        const session = this.readSession();
+        if (!session || this.builtInAdmin(session)) return true;
+        if (!row) {
+            if (session.role === 'worker') return false;
+            if (session.id && String(session.id).indexOf('worker_') === 0) return false;
+            return true;
+        }
+        if (row.active === false) return false;
+        const remoteEpoch = Number(row.authEpoch) || 0;
+        const localEpoch = Number(session.authEpoch) || 0;
+        return remoteEpoch <= localEpoch;
+    },
+
+    noticeForWorkerRow: function(row) {
+        if (!row) return 'Сессия закрыта: доступ удалён. Войдите снова.';
+        if (row.active === false) return 'Сессия закрыта: аккаунт деактивирован.';
+        return 'Сессия закрыта: пароль или доступ изменены. Войдите снова.';
+    },
+
+    watchCredentials: function() {
+        if (this.__credentialWatch) return;
+        const session = this.readSession();
+        if (!session || this.builtInAdmin(session) || !session.username) return;
+        const username = session.username;
+        const attach = () => {
+            if (!window.firebase || !firebase.database) return false;
+            this.__credentialWatch = true;
+            firebase.database().ref('workers/' + username).on('value', (snap) => {
+                const row = snap.val();
+                if (this.sessionStillAllowed(row)) return;
+                this.dropSession(this.noticeForWorkerRow(row));
+            });
+            return true;
+        };
+        if (attach()) return;
+        let tries = 0;
+        const timer = setInterval(() => {
+            tries += 1;
+            if (attach() || tries > 40) clearInterval(timer);
+        }, 250);
     }
 };
 

@@ -38,7 +38,7 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
     <script src="firebase.js?v=20261108"></script>
-    <script src="security.js"></script>
+    <script src="security.js?v=20261207sess"></script>
     
     <script>
     document.addEventListener('DOMContentLoaded', function() {
@@ -58,6 +58,12 @@
         const errorDiv = document.getElementById('loginError');
         const loginBtn = document.getElementById('loginBtn');
         const loadingStatus = document.getElementById('loadingStatus');
+        const loginNotice = sessionStorage.getItem('loginNotice');
+        if (loginNotice) {
+            sessionStorage.removeItem('loginNotice');
+            errorDiv.textContent = loginNotice;
+            errorDiv.style.display = 'block';
+        }
         
         // ===== 3. ЗАГРУЖАЕМ ТОЛЬКО РАБОТНИКОВ (для входа) =====
         async function loadWorkersOnly() {
