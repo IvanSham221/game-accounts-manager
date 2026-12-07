@@ -260,7 +260,7 @@
     
     <!-- Кнопка дебага -->
     <div class="debug-panel">
-        <button onclick="showDebugInfo()" class="debug-btn">🐛 Дебаг</button>
+        <button onclick="dumpWorkersDebug()" class="debug-btn">🐛 Дебаг</button>
     </div>
 
     <div id="editWorkerModal" class="modal">
@@ -1288,7 +1288,7 @@ function fixAllWorkersPasswords() {
         }
         
         // Показать детальную информацию отладки
-        function showDebugInfo() {
+        function dumpWorkersDebug() {
             console.log('=== DEBUG ИНФОРМАЦИЯ ===');
             console.log('Количество работников:', workers.length);
             console.log('workers массив:', workers);
@@ -1419,7 +1419,7 @@ function fixAllWorkersPasswords() {
             }
             
             const newName = document.getElementById('editWorkerName').value.trim();
-            const newPassword = document.getElementById('editWorkerPassword').value.trim();
+            const newPassword = document.getElementById('editWorkerPassword').value;
             const newRole = document.getElementById('editWorkerRole').value;
             const isActive = document.getElementById('editWorkerActive').checked;
             
@@ -1442,13 +1442,18 @@ function fixAllWorkersPasswords() {
                 updatedBy: security.getCurrentUser()?.name || 'Администратор'
             };
             
-            if (newPassword && newPassword.length >= 4) {
-                updatedWorker.password = fixedHashPassword(newPassword);
+            if (newPassword) {
+                if (newPassword.length < 4) {
+                    showDebugInfo('⚠️ Пароль не изменен: минимум 4 символа', 'warning');
+                    return;
+                }
+                if (!security || typeof security.hashPassword !== 'function') {
+                    showDebugInfo('❌ Не удалось сохранить пароль', 'error');
+                    return;
+                }
+                updatedWorker.password = security.hashPassword(newPassword);
                 updatedWorker.passwordChanged = true;
                 updatedWorker.passwordChangedAt = new Date().toISOString();
-                showDebugInfo(`🔑 Пароль изменен для ${newName}`, 'success');
-            } else if (newPassword && newPassword.length < 4) {
-                showDebugInfo('⚠️ Пароль не изменен (минимум 4 символа)', 'warning');
             }
             
             workers[workerIndex] = updatedWorker;
