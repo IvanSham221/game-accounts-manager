@@ -287,7 +287,7 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-auth.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
     <script src="firebase.js?v=20261108"></script>
-    <script src="security.js?v=20261213staff"></script>
+    <script src="security.js?v=20261213same"></script>
     <script src="script.js?v=20261206help"></script>
 <script src="payments.js?v=20261130chat"></script>
     
@@ -447,10 +447,6 @@
                                 <button class="btn btn-small ${isActive ? 'btn-warning' : 'btn-success'}" 
                                         onclick="toggleWorker('${worker.username}', ${isActive ? 'false' : 'true'})">
                                     ${isActive ? 'Деактивировать' : 'Активировать'}
-                                </button>
-                                
-                                <button class="btn btn-primary btn-small" onclick="openWorkerAccess('${worker.username}')">
-                                    Открыть вход
                                 </button>
                             <button class="btn btn-primary btn-small" onclick="resetWorkerPassword('${worker.username}')">
                                     🔑 Сбросить пароль

@@ -42,17 +42,26 @@ const SecurityManager = {
         if (!window.firebase || !firebase.auth || !email) {
             return { success: false, error: 'Обновите страницу и попробуйте ещё раз' };
         }
-        try {
-            await firebase.auth().signInWithEmailAndPassword(email, password);
-        } catch (error) {
-            const code = error && error.code;
-            if (code === 'auth/too-many-requests') {
-                return { success: false, error: 'Слишком много попыток. Подождите пару минут' };
+        const gate = await this.staffGatePassword(login, password);
+        const signed = await this.signInStaffGate(email, gate);
+        if (!signed.ok && !signed.retry) return { success: false, error: signed.error };
+        if (!signed.ok) {
+            let created;
+            try {
+                const response = await fetch('https://pshubstore.ru/crm-staff-login.php', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username: login, password: password })
+                });
+                created = await response.json();
+            } catch (error) {
+                return { success: false, error: 'Сайт оплаты не ответил. Попробуй ещё раз.' };
             }
-            if (code === 'auth/network-request-failed') {
-                return { success: false, error: 'Нет связи с Firebase. Проверьте интернет' };
+            if (!created || !created.ok) {
+                return { success: false, error: (created && created.error) || 'Неверный логин или пароль' };
             }
-            return { success: false, error: 'Вход ещё не открыт или пароль неверный. Попроси открыть вход.' };
+            const again = await this.signInStaffGate(email, gate);
+            if (!again.ok) return { success: false, error: again.error || 'Неверный логин или пароль' };
         }
         let row = null;
         try {
@@ -60,7 +69,7 @@ const SecurityManager = {
             row = snap.val();
         } catch (error) {
             await firebase.auth().signOut().catch(() => {});
-            return { success: false, error: 'База не пустила. Напиши Ивану.' };
+            return { success: false, error: 'База не пустила. Правила доступа ещё не обновлены.' };
         }
         if (!row || row.active === false) {
             await firebase.auth().signOut().catch(() => {});
@@ -68,7 +77,7 @@ const SecurityManager = {
         }
         return {
             success: true,
-            mustChangePassword: row.mustChangePassword === true,
+            mustChangePassword: false,
             user: {
                 username: row.username || login,
                 name: row.name || login,
@@ -78,6 +87,31 @@ const SecurityManager = {
                 authEpoch: Number(row.authEpoch) || 0
             }
         };
+    },
+
+    staffGatePassword: async function(username, password) {
+        const data = new TextEncoder().encode(username + '\n' + password);
+        const buf = await crypto.subtle.digest('SHA-256', data);
+        return Array.from(new Uint8Array(buf)).map((byte) => byte.toString(16).padStart(2, '0')).join('').slice(0, 32);
+    },
+
+    signInStaffGate: async function(email, gate) {
+        try {
+            await firebase.auth().signInWithEmailAndPassword(email, gate);
+            return { ok: true };
+        } catch (error) {
+            const code = error && error.code;
+            if (code === 'auth/too-many-requests') {
+                return { ok: false, error: 'Слишком много попыток. Подождите пару минут' };
+            }
+            if (code === 'auth/network-request-failed') {
+                return { ok: false, error: 'Нет связи с Firebase. Проверьте интернет' };
+            }
+            if (code === 'auth/user-not-found' || code === 'auth/wrong-password' || code === 'auth/invalid-credential' || code === 'auth/invalid-login-credentials') {
+                return { ok: false, retry: true };
+            }
+            return { ok: false, error: 'Неверный логин или пароль' };
+        }
     },
 
     changeOwnPassword: async function(nextPassword) {
