@@ -162,7 +162,7 @@ class FirebaseSync {
 
     setupOnDemandSales() {
         const self = this;
-        window.loadSalesOnDemand = async function(gameId) {
+        window.loadSalesOnDemand = async function(gameId, extraAccountIds) {
             console.log(`📥 Загружаем продажи для игры ${gameId}...`);
             try {
                 const allSales = await self.reloadAllSales();
@@ -170,6 +170,9 @@ class FirebaseSync {
                 const accountIds = new Set(
                     sourceAccounts.filter(acc => String(acc.gameId) === String(gameId)).map(acc => String(acc.id))
                 );
+                (extraAccountIds || []).forEach((id) => {
+                    if (id != null && id !== '') accountIds.add(String(id));
+                });
                 const gameSales = allSales.filter(sale => accountIds.has(String(sale.accountId)));
                 window.sales = gameSales;
                 if (typeof sales !== 'undefined') sales = gameSales;

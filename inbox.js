@@ -1137,17 +1137,19 @@
       .slice(0, 15);
   }
 
+  function linkedAccountIds(chat) {
+    return getLinkedAccountEntries(chat || selectedChat()).map((entry) => entry.id);
+  }
+
   async function loadSalesForAccounts(hits, seq) {
-    const key = hits
-      .map((account) => String(account.id))
-      .sort()
-      .join(',');
+    const ids = new Set((hits || []).map((account) => String(account.id)));
+    linkedAccountIds().forEach((id) => ids.add(String(id)));
+    const key = [...ids].sort().join(',');
     if (!key || !firebase?.database) return;
     if (state.loginSalesKey === key) return;
     const snap = await firebase.database().ref('sales').once('value');
-    if (seq !== state.accountSuggestSeq) return;
+    if (seq != null && seq !== state.accountSuggestSeq) return;
     const all = snap.exists() ? Object.values(snap.val() || {}) : [];
-    const ids = new Set(key.split(','));
     const picked = all.filter((sale) => ids.has(String(sale.accountId)));
     window.sales = picked;
     if (typeof sales !== 'undefined') sales = picked;
@@ -1298,7 +1300,7 @@
         if (seq !== state.accountSuggestSeq) return;
         if (typeof compareAccountSeats === 'function') loginHits.sort(compareAccountSeats);
         state.accountHits = loginHits;
-        renderMiniResults(loginHits);
+        renderAccountPanel(selectedChat());
       } else if (!state.selectedGame) {
         state.accountHits = [];
         if (els.accountResults) {
@@ -1338,14 +1340,14 @@
     }
     try {
       if (typeof window.loadSalesOnDemand === 'function') {
-        await window.loadSalesOnDemand(game.id);
+        await window.loadSalesOnDemand(game.id, linkedAccountIds());
       }
       if (seq !== state.accountSuggestSeq) return;
       state.loginSalesKey = '';
       const hits = accountsList().filter((a) => idsEqual(a.gameId, game.id));
       if (typeof compareAccountSeats === 'function') hits.sort(compareAccountSeats);
       state.accountHits = hits;
-      renderMiniResults(hits);
+      renderAccountPanel(selectedChat());
     } catch (e) {
       toast(e.message || 'Ошибка загрузки', 'error');
     }
@@ -3077,7 +3079,7 @@
     if (!chat) return;
     if (state.selectedGame?.id && typeof window.loadSalesOnDemand === 'function') {
       try {
-        await window.loadSalesOnDemand(state.selectedGame.id);
+        await window.loadSalesOnDemand(state.selectedGame.id, linkedAccountIds(chat));
         const hits = accountsList().filter((a) => idsEqual(a.gameId, state.selectedGame.id));
         state.accountHits = hits;
       } catch (_) {}
