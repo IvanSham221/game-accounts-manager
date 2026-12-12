@@ -227,6 +227,7 @@
                 </button>
             </div>
             
+            <div id="workerAccessNote"></div>
             <div id="workersList" class="list">
                 <div class="empty">Загрузка работников...</div>
             </div>
@@ -286,7 +287,7 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-auth.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
     <script src="firebase.js?v=20261108"></script>
-    <script src="security.js?v=20261212auth"></script>
+    <script src="security.js?v=20261213staff"></script>
     <script src="script.js?v=20261206help"></script>
 <script src="payments.js?v=20261130chat"></script>
     
@@ -448,7 +449,10 @@
                                     ${isActive ? 'Деактивировать' : 'Активировать'}
                                 </button>
                                 
-                                <button class="btn btn-primary btn-small" onclick="resetWorkerPassword('${worker.username}')">
+                                <button class="btn btn-primary btn-small" onclick="openWorkerAccess('${worker.username}')">
+                                    Открыть вход
+                                </button>
+                            <button class="btn btn-primary btn-small" onclick="resetWorkerPassword('${worker.username}')">
                                     🔑 Сбросить пароль
                                 </button>
                             ` : ''}
@@ -582,6 +586,9 @@
                     authEpoch: authEpoch,
                     lastUpdated: workers[workerIndex].lastUpdated
                 });
+                if (workers[workerIndex].authUid) {
+                    await firebase.database().ref('staff/' + workers[workerIndex].authUid).update({ active: active });
+                }
                 
                 showDebugInfo(active ? '✅ Работник снова может войти' : '✅ Работник вышел на всех устройствах', 'success');
                 displayWorkers();
@@ -593,6 +600,33 @@
             }
         }
         
+        async function openWorkerAccess(username) {
+            const note = document.getElementById('workerAccessNote');
+            if (note) note.textContent = 'Открываю вход...';
+            let result;
+            try {
+                result = await security.openWorkerAccess(username);
+            } catch (error) {
+                if (note) note.textContent = '';
+                showDebugInfo('Не удалось открыть вход', 'error');
+                return;
+            }
+            if (result.already) {
+                if (note) note.textContent = '';
+                showDebugInfo('Вход уже открыт. Сотрудник заходит своим логином и паролем, который сам задал.', 'success');
+                return;
+            }
+            if (!result.ok) {
+                if (note) note.textContent = '';
+                showDebugInfo(result.error || 'Не удалось открыть вход', 'error');
+                return;
+            }
+            if (note) {
+                note.innerHTML = '<div style="margin:12px 0;padding:12px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc;">Временный пароль для <strong>' + username + '</strong>. Скопируй и отправь сотруднику. На экране он больше не появится.<br><input readonly value="' + result.password + '" style="margin-top:8px;width:100%;padding:8px;font-size:18px;" onclick="this.select()"></div>';
+            }
+            showDebugInfo('Вход открыт. Отправь временный пароль сотруднику.', 'success');
+        }
+
         // Сбросить пароль работника
         function resetWorkerPassword(username) {
             const worker = workers.find(w => w.username === username);

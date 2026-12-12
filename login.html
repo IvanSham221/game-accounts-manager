@@ -39,7 +39,7 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-auth.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
     <script src="firebase.js?v=20261108"></script>
-    <script src="security.js?v=20261212auth"></script>
+    <script src="security.js?v=20261213staff"></script>
     
     <script>
     document.addEventListener('DOMContentLoaded', function() {
@@ -124,6 +124,15 @@
                 
                 if (result.success) {
                     console.log(`✅ Пользователь ${result.user.name} вошел`);
+                    if (result.mustChangePassword) {
+                        const changed = await askOwnPassword();
+                        if (!changed) {
+                            loginBtn.disabled = false;
+                            loginBtn.textContent = 'Войти';
+                            loadingStatus.style.display = 'none';
+                            return;
+                        }
+                    }
                     
                     // Сохраняем сессию
                     security.startSession(result.user);
@@ -168,6 +177,28 @@
             if (usernameInput) usernameInput.focus();
         }, 300);
         
+        async function askOwnPassword() {
+            const next = window.prompt('Придумай свой пароль, минимум 6 символов. Временный больше не понадобится.');
+            if (!next) {
+                errorDiv.textContent = 'Нужно задать свой пароль';
+                errorDiv.style.display = 'block';
+                return false;
+            }
+            try {
+                const saved = await security.changeOwnPassword(next);
+                if (!saved.ok) {
+                    errorDiv.textContent = saved.error || 'Не удалось сохранить пароль';
+                    errorDiv.style.display = 'block';
+                    return false;
+                }
+                return true;
+            } catch (error) {
+                errorDiv.textContent = 'Не удалось сохранить пароль. Попробуй другой.';
+                errorDiv.style.display = 'block';
+                return false;
+            }
+        }
+
         console.log('✅ Страница входа готова');
     });
     </script>

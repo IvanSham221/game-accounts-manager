@@ -27,7 +27,118 @@ const SecurityManager = {
         if (this.isAdminLogin(username)) {
             return this.signInAdmin(password);
         }
-        return this.validateLogin(username, password);
+        return this.signInWorker(username, password);
+    },
+
+    staffEmail: function(username) {
+        const name = (username || '').toString().trim().toLowerCase();
+        if (!/^[a-z0-9._-]{2,40}$/.test(name)) return '';
+        return name + '@staff.pshubstore.ru';
+    },
+
+    signInWorker: async function(username, password) {
+        const login = (username || '').toString().trim().toLowerCase();
+        const email = this.staffEmail(login);
+        if (!window.firebase || !firebase.auth || !email) {
+            return { success: false, error: 'Обновите страницу и попробуйте ещё раз' };
+        }
+        try {
+            await firebase.auth().signInWithEmailAndPassword(email, password);
+        } catch (error) {
+            const code = error && error.code;
+            if (code === 'auth/too-many-requests') {
+                return { success: false, error: 'Слишком много попыток. Подождите пару минут' };
+            }
+            if (code === 'auth/network-request-failed') {
+                return { success: false, error: 'Нет связи с Firebase. Проверьте интернет' };
+            }
+            return { success: false, error: 'Вход ещё не открыт или пароль неверный. Попроси открыть вход.' };
+        }
+        let row = null;
+        try {
+            const snap = await firebase.database().ref('workers/' + login).once('value');
+            row = snap.val();
+        } catch (error) {
+            await firebase.auth().signOut().catch(() => {});
+            return { success: false, error: 'База не пустила. Напиши Ивану.' };
+        }
+        if (!row || row.active === false) {
+            await firebase.auth().signOut().catch(() => {});
+            return { success: false, error: 'Доступ закрыт' };
+        }
+        return {
+            success: true,
+            mustChangePassword: row.mustChangePassword === true,
+            user: {
+                username: row.username || login,
+                name: row.name || login,
+                role: row.role || 'worker',
+                id: 'worker_' + (row.id || login),
+                isAdmin: row.role === 'admin',
+                authEpoch: Number(row.authEpoch) || 0
+            }
+        };
+    },
+
+    changeOwnPassword: async function(nextPassword) {
+        const user = firebase.auth && firebase.auth().currentUser;
+        if (!user) return { ok: false, error: 'Войдите снова' };
+        if (!nextPassword || nextPassword.length < 6) {
+            return { ok: false, error: 'Минимум 6 символов' };
+        }
+        await user.updatePassword(nextPassword);
+        const login = (user.email || '').split('@')[0];
+        if (login) {
+            await firebase.database().ref('workers/' + login).update({ mustChangePassword: false });
+        }
+        return { ok: true };
+    },
+
+    openWorkerAccess: async function(username) {
+        const current = this.getCurrentUser();
+        if (!current || current.role !== 'admin') {
+            return { ok: false, error: 'Только администратор может открыть вход' };
+        }
+        const login = (username || '').toString().trim().toLowerCase();
+        const email = this.staffEmail(login);
+        if (!email) return { ok: false, error: 'Этот логин нельзя использовать для входа' };
+        const snap = await firebase.database().ref('workers/' + login).once('value');
+        const row = snap.val();
+        if (!row) return { ok: false, error: 'Сотрудник не найден' };
+        if (row.authUid) return { ok: false, already: true };
+        const temp = this.generateSecurePassword(10).replace(/['"`\\\s]/g, 'a');
+        const appName = 'staff-open-' + Date.now();
+        const app2 = firebase.initializeApp(firebase.app().options, appName);
+        try {
+            const cred = await app2.auth().createUserWithEmailAndPassword(email, temp);
+            const uid = cred.user.uid;
+            await app2.auth().signOut();
+            await firebase.database().ref('staff/' + uid).set({
+                username: login,
+                active: row.active !== false
+            });
+            await firebase.database().ref('workers/' + login).update({
+                authUid: uid,
+                authEmail: email,
+                mustChangePassword: true
+            });
+            if (typeof workers !== 'undefined' && Array.isArray(workers)) {
+                const index = workers.findIndex((item) => item.username === login);
+                if (index >= 0) {
+                    workers[index].authUid = uid;
+                    workers[index].mustChangePassword = true;
+                }
+            }
+            return { ok: true, password: temp };
+        } catch (error) {
+            if (error && error.code === 'auth/email-already-in-use') {
+                return { ok: false, already: true };
+            }
+            console.warn('Не удалось открыть вход', error && error.code);
+            return { ok: false, error: 'Не удалось открыть вход. Обнови страницу и попробуй ещё раз.' };
+        } finally {
+            try { await app2.delete(); } catch (error) {}
+        }
     },
 
     signInAdmin: async function(password) {
@@ -243,6 +354,9 @@ const SecurityManager = {
             if (user.role === 'worker') {
                 try {
                     const workers = JSON.parse(localStorage.getItem('workers') || '[]');
+                    if (!workers.length) {
+                        return true;
+                    }
                     const worker = workers.find(w => w.username === user.username);
                     
                     if (!worker || worker.active === false) {
