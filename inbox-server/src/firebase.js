@@ -3,13 +3,82 @@ const DB =
     'https://crm-pshub-default-rtdb.europe-west1.firebasedatabase.app'
   ).replace(/\/$/, '');
 
-function authQuery() {
-  const auth = process.env.FIREBASE_AUTH;
-  return auth ? `?auth=${encodeURIComponent(auth)}` : '';
+const API_KEY = process.env.FIREBASE_API_KEY || 'AIzaSyCYTyHQ6B6WovINxyI1R8Qnn7JXS8WnnE8';
+const TOKEN_FILE = require('path').join(__dirname, '..', 'data', 'firebase-token.json');
+let memoryToken = null;
+
+function readTokenFile() {
+  try {
+    return JSON.parse(require('fs').readFileSync(TOKEN_FILE, 'utf8'));
+  } catch (_) {
+    return null;
+  }
+}
+
+function writeTokenFile(token) {
+  const fs = require('fs');
+  fs.mkdirSync(require('path').dirname(TOKEN_FILE), { recursive: true });
+  fs.writeFileSync(TOKEN_FILE, JSON.stringify(token));
+  memoryToken = token;
+}
+
+async function signInServer() {
+  const email = process.env.FIREBASE_EMAIL || '';
+  const password = process.env.FIREBASE_PASSWORD || '';
+  if (!email || !password) return '';
+  const cached = memoryToken || readTokenFile();
+  if (cached && cached.idToken && Number(cached.expiresAt) > Date.now() + 120000) {
+    memoryToken = cached;
+    return cached.idToken;
+  }
+  if (cached && cached.refreshToken) {
+    const refreshed = await refreshServer(cached.refreshToken);
+    if (refreshed) return refreshed;
+  }
+  const res = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(API_KEY)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password, returnSecureToken: true })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.idToken) {
+    console.warn('Вход сервера в базу не удался', data.error && data.error.message ? data.error.message : res.status);
+    return process.env.FIREBASE_AUTH || '';
+  }
+  const token = {
+    idToken: data.idToken,
+    refreshToken: data.refreshToken || '',
+    expiresAt: Date.now() + Math.max(60, Number(data.expiresIn) || 3600) * 1000
+  };
+  writeTokenFile(token);
+  return token.idToken;
+}
+
+async function refreshServer(refreshToken) {
+  const body = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refreshToken });
+  const res = await fetch(`https://securetoken.googleapis.com/v1/token?key=${encodeURIComponent(API_KEY)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.id_token) return '';
+  const token = {
+    idToken: data.id_token,
+    refreshToken: data.refresh_token || refreshToken,
+    expiresAt: Date.now() + Math.max(60, Number(data.expires_in) || 3600) * 1000
+  };
+  writeTokenFile(token);
+  return token.idToken;
+}
+
+async function authQuery() {
+  const token = await signInServer();
+  return token ? `?auth=${encodeURIComponent(token)}` : '';
 }
 
 async function fbFetch(path, { method = 'GET', body } = {}) {
-  const url = `${DB}/${path.replace(/^\//, '')}.json${authQuery()}`;
+  const url = `${DB}/${path.replace(/^\//, '')}.json${await authQuery()}`;
   const res = await fetch(url, {
     method,
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
