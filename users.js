@@ -7,7 +7,6 @@ if (users.length === 0) {
     const adminUser = {
         id: 1,
         username: 'Ivan',
-        password: '@Az27831501112',
         name: 'Администратор',
         role: 'admin',
         created: new Date().toISOString(),

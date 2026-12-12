@@ -36,9 +36,10 @@
     </div>
 
     <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-auth.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
     <script src="firebase.js?v=20261108"></script>
-    <script src="security.js?v=20261207sess"></script>
+    <script src="security.js?v=20261212auth"></script>
     
     <script>
     document.addEventListener('DOMContentLoaded', function() {
@@ -119,7 +120,7 @@
                 await loadWorkersOnly();
                 
                 // Проверяем логин
-                const result = security.validateLogin(username, password);
+                const result = await security.signIn(username, password);
                 
                 if (result.success) {
                     console.log(`✅ Пользователь ${result.user.name} вошел`);
@@ -136,7 +137,7 @@
                     }, 300);
                     
                 } else {
-                    errorDiv.textContent = '❌ Неверный логин или пароль';
+                    errorDiv.textContent = result.error || 'Неверный логин или пароль';
                     errorDiv.style.display = 'block';
                     
                     loginBtn.disabled = false;

@@ -1,6 +1,59 @@
 // security.js - УЛУЧШЕННАЯ ВЕРСИЯ С БЕЗОПАСНОСТЬЮ
 
 const SecurityManager = {
+    adminEmail: 'hubstore36@gmail.com',
+
+    isAdminLogin: function(username) {
+        const name = (username || '').toString().trim().toLowerCase();
+        return name === 'ivan' || name === this.adminEmail;
+    },
+
+    adminUser: function() {
+        return {
+            username: 'Ivan',
+            name: 'Иван',
+            role: 'admin',
+            id: 'admin_1',
+            isAdmin: true
+        };
+    },
+
+    signIn: async function(username, password) {
+        username = (username || '').toString().trim();
+        password = (password || '').toString();
+        if (!username || !password) {
+            return { success: false, error: 'Заполните все поля' };
+        }
+        if (this.isAdminLogin(username)) {
+            return this.signInAdmin(password);
+        }
+        return this.validateLogin(username, password);
+    },
+
+    signInAdmin: async function(password) {
+        if (!window.firebase || !firebase.auth) {
+            return { success: false, error: 'Обновите страницу и попробуйте ещё раз' };
+        }
+        try {
+            await firebase.auth().signInWithEmailAndPassword(this.adminEmail, password);
+            console.log('✅ Администратор вошёл');
+            return { success: true, user: this.adminUser() };
+        } catch (error) {
+            const code = error && error.code;
+            if (code === 'auth/unauthorized-domain') {
+                return { success: false, error: 'Сайт ещё не разрешён во входе Firebase' };
+            }
+            if (code === 'auth/too-many-requests') {
+                return { success: false, error: 'Слишком много попыток. Подождите пару минут' };
+            }
+            if (code === 'auth/network-request-failed') {
+                return { success: false, error: 'Нет связи с Firebase. Проверьте интернет' };
+            }
+            console.warn('❌ Вход администратора не прошёл', code || '');
+            return { success: false, error: 'Неверный логин или пароль' };
+        }
+    },
+
     // Простое хеширование паролей (в продакшене используйте bcrypt или аналоги)
     hashPassword: function(password) {
         if (!password || typeof password !== 'string') {
@@ -57,28 +110,8 @@ const SecurityManager = {
             };
         }
 
-        // 1. Проверка администратора (жестко закодирован)
-        if (username === 'Ivan') {
-            // Для администратора используем прямое сравнение (без хеширования в демо)
-            if (password === '@Az27831501112') {
-                console.log('✅ Администратор Ivan вошел');
-                return {
-                    success: true,
-                    user: {
-                        username: 'Ivan',
-                        name: 'Иван',
-                        role: 'admin',
-                        id: 'admin_1',
-                        isAdmin: true
-                    }
-                };
-            } else {
-                console.warn('❌ Неверный пароль администратора');
-                return {
-                    success: false,
-                    error: 'Неверный пароль'
-                };
-            }
+        if (this.isAdminLogin(username)) {
+            return { success: false, error: 'Неверный логин или пароль' };
         }
 
         try {
@@ -270,6 +303,9 @@ const SecurityManager = {
         localStorage.removeItem('currentUser');
         localStorage.removeItem('session_start');
         localStorage.removeItem('last_activity');
+        if (window.firebase && firebase.auth) {
+            firebase.auth().signOut().catch(() => {});
+        }
         
         // Перенаправляем на страницу входа
         setTimeout(() => {
