@@ -25,6 +25,7 @@
     gamesReady: false,
     selectedGame: null,
     gameHits: [],
+    accountSuggestSeq: 0,
     snippets: {},
     localSnippets: {},
     suggestHits: [],
@@ -255,7 +256,12 @@
       })
       .filter((c) => {
         if (!q) return true;
-        const hay = [c.buyerName, c.itemTitle, c.lastMessage, c.itemPrice, c.assigneeName]
+        const linked = getLinkedAccountEntries(c).flatMap((entry) => [
+          entry.psnLogin,
+          entry.gameName,
+          entry.email
+        ]);
+        const hay = [c.buyerName, c.itemTitle, c.lastMessage, c.itemPrice, c.assigneeName, ...linked]
           .filter(Boolean)
           .join(' ')
           .toLowerCase();
@@ -1112,6 +1118,42 @@
       .map((row) => row.game);
   }
 
+  function matchAccountsByLogin(query) {
+    const q = String(query || '').trim().toLowerCase();
+    if (q.length < 3) return [];
+    return accountsList()
+      .filter((account) => {
+        const login = String(account.psnLogin || '').toLowerCase();
+        const email = String(account.email || '').toLowerCase();
+        return (login && login.includes(q)) || (email && email.includes(q));
+      })
+      .sort((a, b) => {
+        const al = String(a.psnLogin || a.email || '').toLowerCase();
+        const bl = String(b.psnLogin || b.email || '').toLowerCase();
+        const as = al.startsWith(q) ? 0 : 1;
+        const bs = bl.startsWith(q) ? 0 : 1;
+        return as - bs || al.length - bl.length || al.localeCompare(bl);
+      })
+      .slice(0, 15);
+  }
+
+  async function loadSalesForAccounts(hits, seq) {
+    const key = hits
+      .map((account) => String(account.id))
+      .sort()
+      .join(',');
+    if (!key || !firebase?.database) return;
+    if (state.loginSalesKey === key) return;
+    const snap = await firebase.database().ref('sales').once('value');
+    if (seq !== state.accountSuggestSeq) return;
+    const all = snap.exists() ? Object.values(snap.val() || {}) : [];
+    const ids = new Set(key.split(','));
+    const picked = all.filter((sale) => ids.has(String(sale.accountId)));
+    window.sales = picked;
+    if (typeof sales !== 'undefined') sales = picked;
+    state.loginSalesKey = key;
+  }
+
   function guessGameFromChat(chat) {
     const title = String(chat?.itemTitle || '').toLowerCase();
     if (!title) return null;
@@ -1244,17 +1286,43 @@
 
   async function runGameSuggest(query) {
     state.accountQuery = query;
+    state.accountSuggestSeq += 1;
+    const seq = state.accountSuggestSeq;
     try {
       await Promise.all([ensureGamesLoaded(), ensureAccountsLoaded()]);
+      if (seq !== state.accountSuggestSeq) return;
       state.gameHits = matchGames(query, selectedChat());
-      renderGameDropdown(state.gameHits);
+      const loginHits = matchAccountsByLogin(query);
+      if (loginHits.length) {
+        await loadSalesForAccounts(loginHits, seq);
+        if (seq !== state.accountSuggestSeq) return;
+        if (typeof compareAccountSeats === 'function') loginHits.sort(compareAccountSeats);
+        state.accountHits = loginHits;
+        renderMiniResults(loginHits);
+      } else if (!state.selectedGame) {
+        state.accountHits = [];
+        if (els.accountResults) {
+          els.accountResults.classList.add('hidden');
+          els.accountResults.innerHTML = '';
+        }
+      }
+      if (!state.gameHits.length && loginHits.length) hideGameDropdown();
+      else if (!state.gameHits.length) {
+        if (els.gameDropdown) {
+          els.gameDropdown.innerHTML = `<div class="inbox-game-empty">Ничего не найдено</div>`;
+          els.gameDropdown.classList.remove('hidden');
+        }
+      } else renderGameDropdown(state.gameHits);
     } catch (e) {
       toast(e.message || 'Не удалось загрузить игры', 'error');
     }
   }
 
   async function selectGameForInbox(gameId) {
+    state.accountSuggestSeq += 1;
+    const seq = state.accountSuggestSeq;
     await Promise.all([ensureGamesLoaded(), ensureAccountsLoaded()]);
+    if (seq !== state.accountSuggestSeq) return;
     const game = gamesList().find((g) => idsEqual(g.id, gameId));
     if (!game) {
       toast('Игра не найдена', 'error');
@@ -1272,6 +1340,8 @@
       if (typeof window.loadSalesOnDemand === 'function') {
         await window.loadSalesOnDemand(game.id);
       }
+      if (seq !== state.accountSuggestSeq) return;
+      state.loginSalesKey = '';
       const hits = accountsList().filter((a) => idsEqual(a.gameId, game.id));
       if (typeof compareAccountSeats === 'function') hits.sort(compareAccountSeats);
       state.accountHits = hits;
