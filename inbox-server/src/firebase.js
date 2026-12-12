@@ -6,6 +6,8 @@ const DB =
 const API_KEY = process.env.FIREBASE_API_KEY || 'AIzaSyCYTyHQ6B6WovINxyI1R8Qnn7JXS8WnnE8';
 const TOKEN_FILE = require('path').join(__dirname, '..', 'data', 'firebase-token.json');
 let memoryToken = null;
+let signInPausedUntil = 0;
+let signInFailureLogged = false;
 
 function readTokenFile() {
   try {
@@ -26,6 +28,7 @@ async function signInServer() {
   const email = process.env.FIREBASE_EMAIL || '';
   const password = process.env.FIREBASE_PASSWORD || '';
   if (!email || !password) return '';
+  if (Date.now() < signInPausedUntil) return process.env.FIREBASE_AUTH || '';
   const cached = memoryToken || readTokenFile();
   if (cached && cached.idToken && Number(cached.expiresAt) > Date.now() + 120000) {
     memoryToken = cached;
@@ -42,9 +45,16 @@ async function signInServer() {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.idToken) {
-    console.warn('Вход сервера в базу не удался', data.error && data.error.message ? data.error.message : res.status);
+    const message = data.error && data.error.message ? data.error.message : String(res.status);
+    signInPausedUntil = Date.now() + 15 * 60 * 1000;
+    if (!signInFailureLogged) {
+      signInFailureLogged = true;
+      console.warn('Вход сервера в базу не удался', message);
+    }
     return process.env.FIREBASE_AUTH || '';
   }
+  signInPausedUntil = 0;
+  signInFailureLogged = false;
   const token = {
     idToken: data.idToken,
     refreshToken: data.refreshToken || '',
