@@ -2330,11 +2330,59 @@
     }
   }
 
+  const heardUnread = {};
+  let inboxSoundReady = false;
+  let inboxAudioCtx = null;
+  let inboxSoundAt = 0;
+
+  function armInboxSound() {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return null;
+    if (!inboxAudioCtx) inboxAudioCtx = new Ctx();
+    if (inboxAudioCtx.state === 'suspended') inboxAudioCtx.resume();
+    return inboxAudioCtx;
+  }
+
+  function playInboxSound() {
+    const nowMs = Date.now();
+    if (nowMs - inboxSoundAt < 1500) return;
+    const ctx = armInboxSound();
+    if (!ctx || ctx.state !== 'running') return;
+    inboxSoundAt = nowMs;
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(784, t);
+    osc.frequency.exponentialRampToValueAtTime(1174, t + 0.09);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.09, t + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.34);
+  }
+
+  function trackInboxChat(key, value, isNew) {
+    const chat = { ...(value || {}), id: key };
+    const unread = Number(chat.unread) || 0;
+    const prev = heardUnread[key];
+    heardUnread[key] = unread;
+    state.chats[key] = chat;
+    if (!inboxSoundReady || chat.lastDirection === 'out') return;
+    const grew = isNew ? unread > 0 : unread > (Number(prev) || 0);
+    if (grew) playInboxSound();
+  }
+
   function listenChats() {
     if (!firebase?.database) {
       toast('Firebase не подключен', 'error');
       return;
     }
+    const unlock = () => armInboxSound();
+    document.addEventListener('pointerdown', unlock, { once: true });
+    document.addEventListener('keydown', unlock, { once: true });
     let timer = null;
     const schedule = () => {
       clearTimeout(timer);
@@ -2350,19 +2398,23 @@
     };
     const ref = firebase.database().ref('inboxChats');
     ref.on('child_added', (snap) => {
-      state.chats[snap.key] = { ...(snap.val() || {}), id: snap.key };
+      trackInboxChat(snap.key, snap.val(), true);
       flushPaidTag(snap.key);
       tryOpenPendingChat();
       schedule();
     });
     ref.on('child_changed', (snap) => {
-      state.chats[snap.key] = { ...(snap.val() || {}), id: snap.key };
+      trackInboxChat(snap.key, snap.val(), false);
       flushPaidTag(snap.key);
       schedule();
     });
     ref.on('child_removed', (snap) => {
+      delete heardUnread[snap.key];
       delete state.chats[snap.key];
       schedule();
+    });
+    ref.once('value', () => {
+      inboxSoundReady = true;
     });
     setInterval(() => {
       scanUnanswered().catch(() => {});
