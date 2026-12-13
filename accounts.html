@@ -71,7 +71,7 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
     <script src="firebase.js?v=20261130live"></script>
     <script src="security.js?v=20261213same"></script>
-    <script src="script.js?v=20261206help"></script>
+    <script src="script.js?v=20261213keep"></script>
 <script src="payments.js?v=20261130chat"></script>
     <script src="autocomplete.js"></script>
     <script src="totp.js"></script>
@@ -196,35 +196,15 @@
         // ==================== ФУНКЦИИ ФИЛЬТРАЦИИ ====================
         
         window.filterAccounts = function() {
-    const gameId = document.getElementById('filterGameId').value;
-    const searchText = document.getElementById('searchAccount').value.toLowerCase();
-    
-    // Убеждаемся что accounts есть
-    let accountsData = window.accounts || JSON.parse(localStorage.getItem('accounts') || '[]');
-    
-    let filteredAccounts = accountsData;
-    
-    if (gameId) {
-        filteredAccounts = filteredAccounts.filter(acc => acc.gameId === parseInt(gameId));
-    }
-    
-    if (searchText) {
-        filteredAccounts = filteredAccounts.filter(acc => 
-            acc.psnLogin.toLowerCase().includes(searchText) ||
-            (acc.email && acc.email.toLowerCase().includes(searchText))
-        );
-    }
-    
-    console.log('Фильтр:', { gameId, searchText, всего: accountsData.length, найдено: filteredAccounts.length });
-    
-    if (typeof displayAccounts === 'function') {
-        displayAccounts(filteredAccounts);
-    }
-    
-    if (filteredAccounts.length === 0 && typeof showNotification === 'function') {
-        showNotification('Аккаунты не найдены', 'info');
-    }
-};
+            const source = window.accounts || accounts || [];
+            const filteredAccounts = typeof applyAccountPageFilters === 'function'
+                ? applyAccountPageFilters(source)
+                : source;
+            if (typeof displayAccounts === 'function') displayAccounts();
+            if (filteredAccounts.length === 0 && typeof showNotification === 'function') {
+                showNotification('Аккаунты не найдены', 'info');
+            }
+        };
         
         window.clearFilters = function() {
             document.getElementById('accountGameSearch').value = '';
@@ -257,9 +237,8 @@
             }
             if (e.key === 'accounts') {
                 setTimeout(() => {
-                    if (typeof displayAccounts === 'function') {
-                        displayAccounts();
-                    }
+                    if (typeof repaintAccountSurfaces === 'function') repaintAccountSurfaces();
+                    else if (typeof displayAccounts === 'function') displayAccounts();
                 }, 100);
             }
         });

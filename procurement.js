@@ -26,7 +26,7 @@ document.addEventListener('DOMContentLoaded', function() {
 // Новая функция для анализа тренда продаж
 function analyzeSalesTrend(gameId, positionType) {
     const gameSales = sales.filter(sale => {
-        const account = accounts.find(acc => acc.id === sale.accountId);
+        const account = accounts.find(acc => String(acc.id) === String(sale.accountId));
         return account && account.gameId === gameId && sale.positionType === positionType;
     });
     
@@ -43,7 +43,7 @@ function analyzeSalesTrend(gameId, positionType) {
             weeklySales[key] = { count: 0, revenue: 0, dates: [] };
         }
         weeklySales[key].count++;
-        weeklySales[key].revenue += sale.price;
+        weeklySales[key].revenue += Number(sale.price) || 0;
         weeklySales[key].dates.push(date);
     });
     
@@ -151,7 +151,7 @@ function calculateProcurementStats() {
             stats.purchaseAmount += account.purchaseAmount || 0;
             
             ['p2_ps4', 'p3_ps4', 'p2_ps5', 'p3_ps5'].forEach(posType => {
-                const count = account.positions[posType] || 0;
+                const count = (account.positions && account.positions[posType]) || 0;
                 stats.positionsByType[posType].total += count;
                 stats.totalPositions += count;
                 
@@ -160,7 +160,7 @@ function calculateProcurementStats() {
                     if (saleInfo) {
                         stats.positionsByType[posType].sold++;
                         stats.soldPositions++;
-                        stats.revenue += saleInfo.price || 0;
+                        stats.revenue += Number(saleInfo.price) || 0;
                         
                         // Считаем продажи за разные периоды
                         const saleDate = new Date(saleInfo.timestamp || saleInfo.datetime);
