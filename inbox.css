@@ -2300,3 +2300,42 @@ body.dark-theme .inbox-chip-btn.is-on {
   margin-bottom: 6px;
   gap: 8px;
 }
+
+.inbox-ai-toggle {
+  margin-left: auto;
+  border: 1px solid var(--ib-border);
+  background: var(--ib-panel-3);
+  color: var(--ib-muted);
+  border-radius: 999px;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.inbox-ai-toggle.is-on {
+  color: var(--ib-success);
+  background: var(--ib-success-soft);
+  border-color: transparent;
+}
+
+.inbox-ai-flag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--ib-warn-soft);
+  color: var(--ib-warn);
+  font-size: 0.68rem;
+  font-weight: 800;
+  vertical-align: 1px;
+}
+
+.inbox-msg.ai .inbox-msg-card {
+  box-shadow: inset 3px 0 0 var(--ib-accent);
+}
+
+.inbox-msg.ai .inbox-msg-head strong {
+  color: var(--ib-accent);
+}

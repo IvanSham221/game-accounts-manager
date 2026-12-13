@@ -34,7 +34,8 @@
     mediaTried: {},
     composeImage: null,
     drafts: {},
-    pendingPaidTags: {}
+    pendingPaidTags: {},
+    aiEnabled: false
   };
 
   const els = {
@@ -103,7 +104,8 @@
       incoming: document.getElementById('countIncoming'),
       mine: document.getElementById('countMine'),
       closed: document.getElementById('countClosed')
-    }
+    },
+    aiToggle: document.getElementById('inboxAiToggle')
   };
 
   function formatTime(iso) {
@@ -246,7 +248,14 @@
     return chatList()
       .filter((c) => {
         const handoff = myHandoff(c);
-        if (state.tab === 'incoming') return c.status === 'open' || Boolean(handoff) || helpForMe(c);
+        if (state.tab === 'incoming') {
+          return (
+            c.status === 'open' ||
+            Boolean(handoff) ||
+            helpForMe(c) ||
+            (c.aiStatus === 'needs_human' && c.status !== 'closed' && !inMyChats(c, m.id))
+          );
+        }
         if (state.tab === 'mine') {
           if (handoff) return false;
           return c.status === 'assigned' && inMyChats(c, m.id);
@@ -525,7 +534,7 @@
     const raw = String(c.lastMessage || '').trim();
     if (!raw) return c.status === 'open' ? 'Новое обращение' : 'Нет сообщений';
     if (raw === '[сообщение без текста]') return c.lastDirection === 'out' ? 'Вы: вложение' : 'Вложение';
-    if (c.lastDirection === 'out') return `Вы: ${raw}`;
+    if (c.lastDirection === 'out') return c.lastFromAi ? `ИИ: ${raw}` : `Вы: ${raw}`;
     return raw;
   }
 
@@ -542,6 +551,7 @@
   }
 
   function renderList() {
+    paintAiToggle();
     updateCounts();
     const scroll = els.list ? els.list.scrollTop : 0;
     const list = filtered();
@@ -593,7 +603,9 @@
           ${avatarBox('inbox-avatar', buyer, buyerAvatarSrc(c))}
           <div class="inbox-item-body">
             <div class="inbox-item-top">
-              <strong>${escapeHtml(title)}</strong>
+              <strong>${escapeHtml(title)}${
+                c.aiStatus === 'needs_human' ? '<span class="inbox-ai-flag">Нужен человек</span>' : ''
+              }</strong>
               <span>${pin}${unread}${
                 wait
                   ? `<span class="inbox-wait" title="Клиент ждёт ответа">${escapeHtml(wait)}</span>`
@@ -1580,6 +1592,7 @@
         direction,
         text: msg.text || '',
         author,
+        ai: Boolean(msg.ai) || storedAuthor === 'ИИ-ассистант',
         mediaKind: msg.mediaKind || '',
         mediaUrl: msg.mediaUrl || '',
         voiceId: msg.voiceId || '',
@@ -1711,11 +1724,12 @@
           </div>`;
         }
         const side = first.direction === 'out' ? 'out' : 'in';
-        return `${dayHtml}<div class="inbox-msg ${side}">
+        const aiCls = first.ai ? ' ai' : '';
+        return `${dayHtml}<div class="inbox-msg ${side}${aiCls}">
           ${avatarBox('inbox-msg-avatar', first.author, side === 'in' ? photo : '')}
           <div class="inbox-msg-card">
             <div class="inbox-msg-head">
-              <strong>${escapeHtml(first.author)}</strong>
+              <strong>${escapeHtml(first.author)}${first.ai ? ' · автоответ' : ''}</strong>
               <time>${escapeHtml(formatClock(first.createdAt))}</time>
             </div>
             ${parts}
@@ -1760,6 +1774,7 @@
       .filter(Boolean);
     if (isMateHere && chat.assigneeName) channelBits.push(`ведёт ${chat.assigneeName}`);
     if (mateNames.length) channelBits.push(mateNames.join(', '));
+    if (chat.aiStatus === 'needs_human') channelBits.push('нужен человек');
 
     if (els.meta) {
       els.meta.innerHTML = `
@@ -1831,7 +1846,7 @@
     requestBuyerAvatar(chat);
     const signature = `${photo}|${timeline.length
       ? `${timeline.length}|${timeline
-          .map((item) => `${item.text || ''}|${item.mediaKind || ''}|${item.voiceId || ''}|${item.mediaUrl || ''}|${item.mediaFileId || ''}`)
+          .map((item) => `${item.ai ? 1 : 0}|${item.author || ''}|${item.text || ''}|${item.mediaKind || ''}|${item.voiceId || ''}|${item.mediaUrl || ''}|${item.mediaFileId || ''}`)
           .join('~')}`
       : '0'}`;
     if (state.timelineSig === signature && state.timelineChatId === chat.id) return;
@@ -3273,6 +3288,33 @@
     renderInfo(chat);
   };
 
+  function paintAiToggle() {
+    const btn = els.aiToggle;
+    if (!btn) return;
+    const admin = me().role === 'admin';
+    btn.classList.toggle('hidden', !admin);
+    btn.classList.toggle('is-on', Boolean(state.aiEnabled));
+    btn.setAttribute('aria-pressed', state.aiEnabled ? 'true' : 'false');
+    btn.textContent = state.aiEnabled ? 'ИИ вкл' : 'ИИ выкл';
+  }
+
+  function listenAiToggle() {
+    if (!firebase?.database) return;
+    const ref = firebase.database().ref('inboxSettings/aiEnabled');
+    ref.on('value', (snap) => {
+      state.aiEnabled = snap.val() === true;
+      paintAiToggle();
+    });
+    els.aiToggle?.addEventListener('click', async () => {
+      if (me().role !== 'admin') return;
+      try {
+        await firebase.database().ref('inboxSettings/aiEnabled').set(!state.aiEnabled);
+      } catch (error) {
+        toast(error.message || 'Не сохранил переключатель', 'error');
+      }
+    });
+  }
+
   function boot() {
     if (typeof checkAuth === 'function') checkAuth();
     try {
@@ -3281,6 +3323,7 @@
     state.pendingChatId = readChatIdFromUrl();
     listenChats();
     listenSnippets();
+    listenAiToggle();
     if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
       document.addEventListener('pointerdown', () => {
         Notification.requestPermission().catch(() => {});

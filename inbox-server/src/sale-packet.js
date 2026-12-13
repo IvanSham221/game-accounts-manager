@@ -130,4 +130,4 @@ function buildPacket(account, hold) {
   return { messages, psnCodes: codes.length || code !== 'По запросу' ? psnCodes : null };
 }
 
-module.exports = { buildPacket };
+module.exports = { buildPacket, INSTRUCTIONS, RULES_P2, RULES_P3, AVITO_REVIEW, TELEGRAM_REVIEW };

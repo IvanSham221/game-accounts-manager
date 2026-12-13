@@ -125,4 +125,40 @@ function push(path, value) {
   return fbFetch(path, { method: 'POST', body: value });
 }
 
-module.exports = { get, set, update, push, DB };
+async function readJson(res) {
+  const text = await res.text();
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch (_) {
+    return text;
+  }
+}
+
+async function createIfAbsent(path, value) {
+  const url = `${DB}/${String(path || '').replace(/^\//, '')}.json${await authQuery()}`;
+  const probe = await fetch(url, { method: 'GET', headers: { 'X-Firebase-ETag': 'true' } });
+  const probed = await readJson(probe);
+  if (!probe.ok) {
+    const err = new Error(`Firebase ${probe.status}`);
+    err.status = probe.status;
+    throw err;
+  }
+  if (probed != null) return { created: false, value: probed };
+  const headers = { 'Content-Type': 'application/json' };
+  const etag = probe.headers.get('etag');
+  if (etag) headers['if-match'] = etag;
+  const put = await fetch(url, { method: 'PUT', headers, body: JSON.stringify(value) });
+  if (put.status === 412) {
+    return { created: false, value: await get(path) };
+  }
+  const written = await readJson(put);
+  if (!put.ok) {
+    const err = new Error(`Firebase ${put.status}`);
+    err.status = put.status;
+    throw err;
+  }
+  return { created: true, value: written == null ? value : written };
+}
+
+module.exports = { get, set, update, push, createIfAbsent, DB };

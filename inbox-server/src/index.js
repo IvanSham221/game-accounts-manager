@@ -6,6 +6,24 @@ const avito = require('./avito');
 const chats = require('./chats');
 const telegram = require('./telegram');
 const deliver = require('./deliver');
+const webhookAuth = require('./webhook-auth');
+const { wireDefaults } = require('./ai-runner');
+
+const aiRunner = wireDefaults();
+
+function scheduleAi(result, parsed, verified) {
+  if (!webhookAuth.shouldScheduleAi({ isNew: result?.isNew, direction: result?.direction, verified })) return;
+  aiRunner.onIncoming({
+    chatId: result.chatId,
+    messageId: result.messageId,
+    text: parsed.text || '',
+    mediaKind: parsed.mediaKind || '',
+    createdAt: parsed.createdAt,
+    direction: 'in',
+    isNew: true,
+    verified: true
+  });
+}
 
 const app = express();
 const PORT = Number(process.env.PORT || 3010);
@@ -55,10 +73,13 @@ app.get(`${BASE}/health`, (_req, res) => {
   });
 });
 
-// Avito webhook — no API key (Avito calls us)
-app.post(`${BASE}/api/avito/webhook`, async (req, res) => {
+async function handleAvitoWebhook(req, res) {
+  const gate = webhookAuth.avitoWebhookStatus({
+    paramsSecret: req.params.secret,
+    queryToken: req.query.token || req.query.secret
+  });
+  if (!gate.accept) return res.status(401).json({ ok: false });
   try {
-    // Always ack fast
     res.status(200).json({ ok: true });
 
     const parsed = chats.parseAvitoWebhook(req.body);
@@ -67,7 +88,6 @@ app.post(`${BASE}/api/avito/webhook`, async (req, res) => {
       return;
     }
 
-    // Pull listing title + Avito URL (like Jivo context link)
     try {
       const meta = await avito.enrichChatMeta(parsed.chatId);
       Object.assign(parsed, {
@@ -85,17 +105,15 @@ app.post(`${BASE}/api/avito/webhook`, async (req, res) => {
     }
 
     const result = await chats.upsertIncomingMessage(parsed);
-    console.log(
-      'Avito msg saved',
-      result.chatId,
-      parsed.itemTitle || '-',
-      parsed.direction,
-      parsed.text.slice(0, 60)
-    );
+    scheduleAi(result, parsed, gate.verified);
+    console.log('Avito msg saved', result.chatId, parsed.itemTitle || '-', result.direction, result.isNew ? 'new' : 'dup');
   } catch (e) {
     console.error('Avito webhook handler error', e.message || e);
   }
-});
+}
+
+app.post(`${BASE}/api/avito/webhook`, handleAvitoWebhook);
+app.post(`${BASE}/api/avito/webhook/:secret`, handleAvitoWebhook);
 
 // Refresh listing title/url and the buyer avatar for one chat (or all missing)
 async function enrichChatRecord(id, chat) {
@@ -364,8 +382,14 @@ app.post(`${BASE}/api/inbox/read`, requireApiKey, async (req, res) => {
 
 app.post(`${BASE}/api/avito/subscribe`, requireApiKey, async (req, res) => {
   try {
-    const publicUrl = (process.env.PUBLIC_URL || '').replace(/\/$/, '');
-    const url = req.body?.url || `${publicUrl}${BASE}/api/avito/webhook`;
+    let url = req.body?.url;
+    if (!url) {
+      try {
+        url = webhookAuth.avitoWebhookUrl();
+      } catch (error) {
+        return res.status(400).json({ ok: false, message: error.message });
+      }
+    }
     if (!url.startsWith('https://')) {
       return res.status(400).json({ ok: false, message: 'Нужен https URL webhook' });
     }
@@ -463,9 +487,11 @@ app.get(`${BASE}/api/inbox/tg-file`, requireApiKey, async (req, res) => {
 
 app.post(`${BASE}/api/telegram/webhook`, async (req, res) => {
   const secret = String(process.env.TELEGRAM_WEBHOOK_SECRET || '').trim();
-  if (secret && req.header('X-Telegram-Bot-Api-Secret-Token') !== secret) {
+  const header = req.header('X-Telegram-Bot-Api-Secret-Token') || '';
+  if (secret && !webhookAuth.safeEqual(secret, header)) {
     return res.status(401).json({ ok: false });
   }
+  const verified = Boolean(secret);
   res.status(200).json({ ok: true });
   try {
     const parsed = telegram.parseUpdate(req.body);
@@ -478,8 +504,9 @@ app.post(`${BASE}/api/telegram/webhook`, async (req, res) => {
     } catch (error) {
       console.warn('tg avatar', error.message);
     }
-    await chats.upsertIncomingMessage(parsed);
-    console.log('Telegram msg saved', parsed.chatId, parsed.mediaKind || 'text');
+    const result = await chats.upsertIncomingMessage(parsed);
+    scheduleAi(result, parsed, verified);
+    console.log('Telegram msg saved', parsed.chatId, result.isNew ? 'new' : 'dup');
   } catch (e) {
     console.error('Telegram webhook', e.message || e);
   }

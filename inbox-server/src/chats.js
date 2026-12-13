@@ -45,7 +45,8 @@ async function upsertIncomingMessage({
   voiceId = '',
   mediaFileId = '',
   buyerUsername = '',
-  telegramChatId = ''
+  telegramChatId = '',
+  ai = false
 }) {
   const id = safeKey(chatId);
   const msgId = safeKey(messageId || `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
@@ -55,7 +56,6 @@ async function upsertIncomingMessage({
   try {
     prevMsg = await fb.get(`inboxMessages/${id}/${msgId}`);
   } catch (_) {}
-  const isNew = !prevMsg;
   const wasClosed = existing.status === 'closed';
   const assigned = existing.status === 'assigned' && existing.assigneeId;
 
@@ -63,98 +63,37 @@ async function upsertIncomingMessage({
   let assigneeId = existing.assigneeId || null;
   let assigneeName = existing.assigneeName || null;
 
-  // New buyer message after close → back to incoming queue
-  if (direction === 'in' && (wasClosed || !existing.status)) {
-    status = 'open';
-    assigneeId = null;
-    assigneeName = null;
-  }
-
-  const unreadBump = direction === 'in' && isNew ? 1 : 0;
-  const preview = messagePreview(text, mediaKind || prevMsg?.mediaKind || '');
-  const chatPatch = {
-    id,
-    channel: channelName,
-    status,
-    assigneeId,
-    assigneeName,
-    buyerName: buyerName || existing.buyerName || (channelName === 'telegram' ? 'Покупатель Telegram' : 'Покупатель Авито'),
-    buyerUsername: buyerUsername || existing.buyerUsername || '',
-    telegramChatId: telegramChatId || existing.telegramChatId || '',
-    buyerProfileUrl: buyerProfileUrl || existing.buyerProfileUrl || '',
-    buyerAvatar: buyerAvatar || existing.buyerAvatar || '',
-    buyerAvatarFileId: buyerAvatarFileId || existing.buyerAvatarFileId || '',
-    itemId: itemId || existing.itemId || '',
-    itemTitle: itemTitle || existing.itemTitle || '',
-    itemUrl: itemUrl || existing.itemUrl || '',
-    itemPrice: itemPrice || existing.itemPrice || '',
-    itemImage: itemImage || existing.itemImage || '',
-    lastMessage: preview || existing.lastMessage || '',
-    lastDirection: direction,
-    updatedAt: nowIso(),
-    unread: direction === 'in' ? (Number(existing.unread) || 0) + unreadBump : Number(existing.unread) || 0
-  };
-  if (direction === 'out') {
-    chatPatch.awaitingReplySince = null;
-    chatPatch.helpAt = null;
-  } else if (direction === 'in' && status === 'assigned' && !wasClosed && !existing.awaitingReplySince) {
-    chatPatch.awaitingReplySince = createdAt || nowIso();
-  }
-  if (!existing.createdAt) chatPatch.createdAt = nowIso();
-  if (wasClosed && direction === 'in') {
-    chatPatch.closedAt = null;
-    chatPatch.closedBy = null;
-    chatPatch.claimedAt = null;
-    chatPatch.pinnedAt = null;
-    chatPatch.pins = null;
-    chatPatch.mates = null;
-    chatPatch.handoffs = null;
-    chatPatch.awaitingReplySince = null;
-    chatPatch.helpAt = null;
-  }
-  // Keep assignment if still assigned and message is outbound echo
-  if (assigned && !wasClosed) {
-    chatPatch.status = 'assigned';
-    chatPatch.assigneeId = existing.assigneeId;
-    chatPatch.assigneeName = existing.assigneeName;
-  }
-
-  await fb.update(`inboxChats/${id}`, chatPatch);
-
   const sellerId = String(process.env.AVITO_USER_ID || '');
   const aid = String(authorId || '');
   const fromBuyer =
     channelName !== 'telegram' &&
     Boolean(aid && sellerId && aid !== sellerId && /^\d+$/.test(aid));
 
-  const msgPatch = {
-    id: msgId,
-    text: text || '',
-    direction: fromBuyer ? 'in' : direction,
-    createdAt: createdAt || nowIso(),
-    channel: channelName
-  };
-  if (mediaKind) msgPatch.mediaKind = mediaKind;
-  if (mediaUrl) msgPatch.mediaUrl = mediaUrl;
-  if (voiceId) msgPatch.voiceId = voiceId;
-  if (mediaFileId) msgPatch.mediaFileId = mediaFileId;
-  if (fromBuyer) {
-    msgPatch.authorName = buyerName || existing.buyerName || authorName || 'Покупатель';
-    msgPatch.authorId = aid;
-  } else if (msgPatch.direction === 'out') {
-    // Only an explicit CRM send passes the manager name. A webhook must not stamp the current assignee.
-    msgPatch.authorName = authorName || 'Менеджер';
-    if (aid) msgPatch.authorId = aid;
-  } else if (authorName) {
-    msgPatch.authorName = authorName;
-    if (aid) msgPatch.authorId = aid;
-  } else {
-    msgPatch.authorName = buyerName || existing.buyerName || 'Покупатель';
-    if (aid) msgPatch.authorId = aid;
-  }
-
-  try {
-    const prev = prevMsg;
+  const buildPatch = (prev) => {
+    const msgPatch = {
+      id: msgId,
+      text: text || '',
+      direction: fromBuyer ? 'in' : direction,
+      createdAt: createdAt || nowIso(),
+      channel: channelName
+    };
+    if (mediaKind) msgPatch.mediaKind = mediaKind;
+    if (mediaUrl) msgPatch.mediaUrl = mediaUrl;
+    if (voiceId) msgPatch.voiceId = voiceId;
+    if (mediaFileId) msgPatch.mediaFileId = mediaFileId;
+    if (fromBuyer) {
+      msgPatch.authorName = buyerName || existing.buyerName || authorName || 'Покупатель';
+      msgPatch.authorId = aid;
+    } else if (msgPatch.direction === 'out') {
+      msgPatch.authorName = authorName || 'Менеджер';
+      if (aid) msgPatch.authorId = aid;
+    } else if (authorName) {
+      msgPatch.authorName = authorName;
+      if (aid) msgPatch.authorId = aid;
+    } else {
+      msgPatch.authorName = buyerName || existing.buyerName || 'Покупатель';
+      if (aid) msgPatch.authorId = aid;
+    }
     if (fromBuyer) {
       if (prev?.createdAt) msgPatch.createdAt = prev.createdAt;
     } else if (prev) {
@@ -175,11 +114,105 @@ async function upsertIncomingMessage({
         if (aid) msgPatch.authorId = aid;
       }
     }
-  } catch (_) {}
+    if (ai || prev?.ai || prev?.authorName === 'ИИ-ассистант') {
+      msgPatch.ai = true;
+      msgPatch.direction = 'out';
+      msgPatch.authorName = 'ИИ-ассистант';
+      msgPatch.authorId = aid || prev?.authorId || 'ai';
+    }
+    return msgPatch;
+  };
 
-  await fb.set(`inboxMessages/${id}/${msgId}`, msgPatch);
+  let patch = buildPatch(prevMsg);
+  let isNew = false;
+  if (!prevMsg) {
+    const claim = await fb.createIfAbsent(`inboxMessages/${id}/${msgId}`, patch);
+    if (!claim.created) {
+      prevMsg = claim.value;
+      patch = buildPatch(prevMsg);
+      await fb.set(`inboxMessages/${id}/${msgId}`, patch);
+    } else {
+      isNew = true;
+    }
+  } else {
+    await fb.set(`inboxMessages/${id}/${msgId}`, patch);
+  }
 
-  return { chatId: id, messageId: msgId, status: chatPatch.status };
+  if (!isNew) {
+    return {
+      chatId: id,
+      messageId: msgId,
+      status: existing.status || 'open',
+      isNew: false,
+      direction: patch.direction
+    };
+  }
+
+  const finalDirection = patch.direction;
+  // New buyer message after close → back to incoming queue
+  if (finalDirection === 'in' && (wasClosed || !existing.status)) {
+    status = 'open';
+    assigneeId = null;
+    assigneeName = null;
+  }
+
+  const preview = messagePreview(text, mediaKind || prevMsg?.mediaKind || '');
+  const chatPatch = {
+    id,
+    channel: channelName,
+    status,
+    assigneeId,
+    assigneeName,
+    buyerName: buyerName || existing.buyerName || (channelName === 'telegram' ? 'Покупатель Telegram' : 'Покупатель Авито'),
+    buyerUsername: buyerUsername || existing.buyerUsername || '',
+    telegramChatId: telegramChatId || existing.telegramChatId || '',
+    buyerProfileUrl: buyerProfileUrl || existing.buyerProfileUrl || '',
+    buyerAvatar: buyerAvatar || existing.buyerAvatar || '',
+    buyerAvatarFileId: buyerAvatarFileId || existing.buyerAvatarFileId || '',
+    itemId: itemId || existing.itemId || '',
+    itemTitle: itemTitle || existing.itemTitle || '',
+    itemUrl: itemUrl || existing.itemUrl || '',
+    itemPrice: itemPrice || existing.itemPrice || '',
+    itemImage: itemImage || existing.itemImage || '',
+    lastMessage: preview || existing.lastMessage || '',
+    lastDirection: finalDirection,
+    lastFromAi: finalDirection === 'out' && Boolean(patch.ai),
+    updatedAt: nowIso(),
+    unread: finalDirection === 'in' ? (Number(existing.unread) || 0) + 1 : Number(existing.unread) || 0
+  };
+  if (finalDirection === 'out') {
+    chatPatch.awaitingReplySince = null;
+    chatPatch.helpAt = null;
+    if (!patch.ai) chatPatch.aiStatus = null;
+  } else if (finalDirection === 'in' && status === 'assigned' && !wasClosed && !existing.awaitingReplySince) {
+    chatPatch.awaitingReplySince = createdAt || nowIso();
+  }
+  if (!existing.createdAt) chatPatch.createdAt = nowIso();
+  if (wasClosed && finalDirection === 'in') {
+    chatPatch.closedAt = null;
+    chatPatch.closedBy = null;
+    chatPatch.claimedAt = null;
+    chatPatch.pinnedAt = null;
+    chatPatch.pins = null;
+    chatPatch.mates = null;
+    chatPatch.handoffs = null;
+    chatPatch.awaitingReplySince = null;
+    chatPatch.helpAt = null;
+  }
+  if (assigned && !wasClosed) {
+    chatPatch.status = 'assigned';
+    chatPatch.assigneeId = existing.assigneeId;
+    chatPatch.assigneeName = existing.assigneeName;
+  }
+
+  await fb.update(`inboxChats/${id}`, chatPatch);
+  return {
+    chatId: id,
+    messageId: msgId,
+    status: chatPatch.status,
+    isNew: true,
+    direction: finalDirection
+  };
 }
 
 async function claimChat(chatId, manager) {
@@ -279,7 +312,8 @@ async function appendOutbound(chatId, text, messageId, manager = {}, media = {})
     mediaKind: media.mediaKind || '',
     mediaUrl: media.mediaUrl || '',
     mediaFileId: media.mediaFileId || '',
-    voiceId: media.voiceId || ''
+    voiceId: media.voiceId || '',
+    ai: Boolean(media.ai)
   });
 }
 

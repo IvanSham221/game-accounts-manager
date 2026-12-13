@@ -1,10 +1,9 @@
 require('dotenv').config();
 const avito = require('./avito');
+const { avitoWebhookUrl } = require('./webhook-auth');
 
 async function main() {
-  const publicUrl = (process.env.PUBLIC_URL || '').replace(/\/$/, '');
-  const base = (process.env.BASE_PATH || '/inbox').replace(/\/$/, '');
-  const url = process.argv[2] || `${publicUrl}${base}/api/avito/webhook`;
+  const url = process.argv[2] || avitoWebhookUrl();
   console.log('Subscribe webhook:', url);
   const result = await avito.subscribeWebhook(url);
   console.log('OK', result);
