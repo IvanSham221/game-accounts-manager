@@ -1740,8 +1740,7 @@
 
   function sameBurst(prev, next) {
     if (!prev || !next || prev.kind !== next.kind) return false;
-    const clock = formatClock(prev.createdAt);
-    if (!clock || clock !== formatClock(next.createdAt)) return false;
+    if (dayKey(prev.createdAt) !== dayKey(next.createdAt)) return false;
     if (prev.author !== next.author) return false;
     if (prev.kind === 'note') return true;
     return prev.direction === next.direction;
@@ -1948,6 +1947,12 @@
       });
       prev = item;
     });
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      if (entry.kind !== 'msg') continue;
+      const next = entries[i + 1];
+      entry.tail = !(next && next.kind === 'msg' && next.cont);
+    }
     return entries;
   }
 
@@ -1970,7 +1975,7 @@
     }
     const item = entry.item;
     const side = item.kind === 'note' ? 'note' : item.direction === 'out' ? 'out' : 'in';
-    node.className = `inbox-msg ${side}${entry.cont ? ' is-cont' : ''}${
+    node.className = `inbox-msg ${side}${entry.cont ? ' is-cont' : ''}${entry.tail ? ' is-tail' : ''}${
       item.status === 'sending' ? ' is-sending' : ''
     }${item.status === 'failed' ? ' is-failed' : ''}`;
     const photo = side === 'in' ? buyerAvatarSrc(chat) : '';
@@ -2005,6 +2010,7 @@
       item.mediaFileId || '',
       item.voiceId || '',
       entry.cont ? '1' : '0',
+      entry.tail ? '1' : '0',
       formatClock(item.createdAt)
     ].join('|');
   }
