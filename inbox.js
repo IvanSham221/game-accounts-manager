@@ -2332,46 +2332,132 @@
 
   const heardUnread = {};
   let inboxSoundReady = false;
-  let inboxAudioCtx = null;
+  let inboxSounds = null;
+  let inboxSoundUnlocked = false;
   const inboxSoundAt = { incoming: 0, mine: 0 };
 
-  function armInboxSound() {
-    const Ctx = window.AudioContext || window.webkitAudioContext;
-    if (!Ctx) return null;
-    if (!inboxAudioCtx) inboxAudioCtx = new Ctx();
-    if (inboxAudioCtx.state === 'suspended') inboxAudioCtx.resume();
-    return inboxAudioCtx;
+  function encodeWav(samples, rate) {
+    const n = samples.length;
+    const buffer = new ArrayBuffer(44 + n * 2);
+    const view = new DataView(buffer);
+    const writeStr = (offset, str) => {
+      for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+    };
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + n * 2, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, rate, true);
+    view.setUint32(28, rate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    view.setUint32(40, n * 2, true);
+    for (let i = 0; i < n; i++) {
+      const s = Math.max(-1, Math.min(1, samples[i]));
+      view.setInt16(44 + i * 2, (s < 0 ? s * 0x8000 : s * 0x7fff) | 0, true);
+    }
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+    return `data:audio/wav;base64,${btoa(binary)}`;
   }
 
-  function playTone(ctx, start, freq, dur, peak) {
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(freq, start);
-    gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.exponentialRampToValueAtTime(peak, start + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(start);
-    osc.stop(start + dur + 0.02);
+  function renderNotes(notes) {
+    const rate = 22050;
+    const end = notes.reduce((max, note) => Math.max(max, note.at + note.len), 0);
+    const samples = new Float32Array(Math.ceil((end + 0.02) * rate));
+    notes.forEach((note) => {
+      const from = Math.floor(note.at * rate);
+      const to = Math.min(samples.length, Math.floor((note.at + note.len) * rate));
+      for (let i = from; i < to; i++) {
+        const t = (i - from) / rate;
+        const env = Math.min(1, t / 0.012) * Math.exp(-3.2 * (t / note.len));
+        samples[i] += Math.sin((2 * Math.PI * note.freq * i) / rate) * note.gain * env;
+      }
+    });
+    return encodeWav(samples, rate);
+  }
+
+  function renderLoop() {
+    const rate = 22050;
+    const samples = new Float32Array(rate);
+    for (let i = 0; i < samples.length; i++) {
+      samples[i] = Math.sin((2 * Math.PI * 220 * i) / rate) * 0.05;
+    }
+    return encodeWav(samples, rate);
+  }
+
+  function inboxAudio(kind) {
+    if (!inboxSounds) {
+      const clip = (src, loop) => {
+        const audio = new Audio(src);
+        audio.preload = 'auto';
+        audio.loop = Boolean(loop);
+        audio.setAttribute('playsinline', '');
+        return audio;
+      };
+      inboxSounds = {
+        incoming: clip(
+          renderNotes([
+            { at: 0, len: 0.1, freq: 880, gain: 0.55 },
+            { at: 0.14, len: 0.1, freq: 880, gain: 0.55 },
+            { at: 0.28, len: 0.18, freq: 1174, gain: 0.5 }
+          ])
+        ),
+        mine: clip(
+          renderNotes([
+            { at: 0, len: 0.16, freq: 523, gain: 0.45 },
+            { at: 0.14, len: 0.28, freq: 659, gain: 0.5 }
+          ])
+        ),
+        keep: clip(renderLoop(), true)
+      };
+      inboxSounds.keep.volume = 0.02;
+    }
+    return inboxSounds[kind];
+  }
+
+  function unlockInboxSound() {
+    const keep = inboxAudio('keep');
+    const incoming = inboxAudio('incoming');
+    const mine = inboxAudio('mine');
+    if (keep.paused) keep.play().catch(() => {});
+    if (inboxSoundUnlocked) return;
+    inboxSoundUnlocked = true;
+    [incoming, mine].forEach((audio) => {
+      audio.volume = 0.001;
+      audio
+        .play()
+        .then(() => {
+          if (audio.volume > 0.01) return;
+          audio.pause();
+          audio.currentTime = 0;
+          audio.volume = 1;
+        })
+        .catch(() => {
+          audio.volume = 1;
+          inboxSoundUnlocked = false;
+        });
+    });
   }
 
   function playInboxSound(kind) {
     const nowMs = Date.now();
     if (nowMs - (inboxSoundAt[kind] || 0) < 1200) return;
-    const ctx = armInboxSound();
-    if (!ctx || ctx.state !== 'running') return;
+    const audio = inboxAudio(kind);
+    if (!audio) return;
+    const keep = inboxAudio('keep');
+    if (keep.paused) keep.play().catch(() => {});
     inboxSoundAt[kind] = nowMs;
-    const t = ctx.currentTime;
-    if (kind === 'mine') {
-      playTone(ctx, t, 523, 0.16, 0.07);
-      playTone(ctx, t + 0.14, 659, 0.28, 0.08);
-      return;
-    }
-    playTone(ctx, t, 880, 0.1, 0.1);
-    playTone(ctx, t + 0.14, 880, 0.1, 0.1);
-    playTone(ctx, t + 0.28, 1174, 0.18, 0.1);
+    audio.volume = 1;
+    try {
+      audio.currentTime = 0;
+    } catch (_) {}
+    audio.play().catch(() => {});
   }
 
   function inboxSoundKind(chat) {
@@ -2399,9 +2485,12 @@
       toast('Firebase не подключен', 'error');
       return;
     }
-    const unlock = () => armInboxSound();
-    document.addEventListener('pointerdown', unlock, { once: true });
-    document.addEventListener('keydown', unlock, { once: true });
+    const unlock = () => unlockInboxSound();
+    document.addEventListener('pointerdown', unlock);
+    document.addEventListener('keydown', unlock);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) unlockInboxSound();
+    });
     let timer = null;
     const schedule = () => {
       clearTimeout(timer);
