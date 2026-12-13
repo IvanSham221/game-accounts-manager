@@ -45,6 +45,32 @@ try {
 // ============================================================
 // БЕЗОПАСНОЕ СОХРАНЕНИЕ ПРОДАЖ В LOCALSTORAGE
 // ============================================================
+function waitForFirebaseUser() {
+    if (!window.firebase || !firebase.auth) return Promise.resolve(null);
+    if (firebase.auth().currentUser) return Promise.resolve(firebase.auth().currentUser);
+    return new Promise((resolve) => {
+        let settled = false;
+        const finish = (user) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            try { unsub(); } catch (_) {}
+            resolve(user || null);
+        };
+        const unsub = firebase.auth().onAuthStateChanged((user) => finish(user));
+        const timer = setTimeout(() => finish(firebase.auth().currentUser), 4000);
+    });
+}
+
+function readCachedSales() {
+    try {
+        const list = JSON.parse(localStorage.getItem('sales') || '[]');
+        return Array.isArray(list) ? list : [];
+    } catch (_) {
+        return [];
+    }
+}
+
 function safeSaveSales(salesArray) {
     try {
         if (!salesArray || salesArray.length === 0) {
@@ -164,8 +190,8 @@ class FirebaseSync {
         const self = this;
         window.loadSalesOnDemand = async function(gameId, extraAccountIds) {
             console.log(`📥 Загружаем продажи для игры ${gameId}...`);
-            try {
-                const allSales = await self.reloadAllSales();
+            window.__salesLoadError = '';
+            const pick = (allSales) => {
                 const sourceAccounts = (window.accounts && window.accounts.length) ? window.accounts : (typeof accounts !== 'undefined' ? accounts : []);
                 const accountIds = new Set(
                     sourceAccounts.filter(acc => String(acc.gameId) === String(gameId)).map(acc => String(acc.id))
@@ -173,14 +199,27 @@ class FirebaseSync {
                 (extraAccountIds || []).forEach((id) => {
                     if (id != null && id !== '') accountIds.add(String(id));
                 });
-                const gameSales = allSales.filter(sale => accountIds.has(String(sale.accountId)));
+                return allSales.filter(sale => accountIds.has(String(sale.accountId)));
+            };
+            const publish = (gameSales) => {
                 window.sales = gameSales;
                 if (typeof sales !== 'undefined') sales = gameSales;
-                console.log(`✅ Загружено ${gameSales.length} продаж для игры`);
                 return gameSales;
+            };
+            try {
+                const user = await waitForFirebaseUser();
+                if (!user) throw new Error('Нет входа в базу');
+                const allSales = await self.reloadAllSales();
+                const gameSales = pick(allSales);
+                console.log(`✅ Загружено ${gameSales.length} продаж для игры`);
+                return publish(gameSales);
             } catch (error) {
                 console.error('❌ Ошибка загрузки продаж:', error);
-                return [];
+                const cached = pick(readCachedSales());
+                window.__salesLoadError = cached.length
+                    ? 'Свежие продажи не пришли. Показаны сохранённые, часть слотов может быть неточной.'
+                    : 'Продажи не загрузились. Слоты не показываю, чтобы проданные не выглядели свободными.';
+                return publish(cached);
             }
         };
     }

@@ -3715,7 +3715,7 @@ async function searchByGame(silent = false, quiet = false) {
                 
                 const gameAccounts = accounts.filter(acc => sameId(acc.gameId, foundGame.id));
                 const accountIds = gameAccounts.map(acc => acc.id);
-                gameSales = allSales.filter(sale => accountIds.includes(sale.accountId));
+                gameSales = allSales.filter(sale => accountIds.some((id) => sameId(id, sale.accountId)));
             }
         }
     } catch (error) {
@@ -3729,6 +3729,21 @@ async function searchByGame(silent = false, quiet = false) {
     sales = gameSales;
     
     console.log(`✅ Загружено ${gameSales.length} продаж для "${foundGame.name}"`);
+    if (window.__salesLoadError && !gameSales.length) {
+        if (resultsContainer) {
+            resultsContainer.innerHTML = `
+                <div style="text-align:center; padding:32px 20px; color:#b91c1c;">
+                    <div style="font-size:2em; margin-bottom:10px;">⚠️</div>
+                    <div style="font-weight:700;">${window.__salesLoadError}</div>
+                    <div style="margin-top:8px; color:#64748b;">Выйди из CRM и зайди снова. Пока продажи не подгрузились, слоты не показываю.</div>
+                </div>`;
+        }
+        showNotification(window.__salesLoadError, 'error', 6000);
+        return;
+    }
+    if (window.__salesLoadError) {
+        showNotification(window.__salesLoadError, 'warning', 6000);
+    }
     
     // ===== ФИЛЬТРУЕМ АККАУНТЫ =====
     const gameAccounts = accounts.filter(acc => sameId(acc.gameId, foundGame.id));
@@ -3879,7 +3894,7 @@ function calculateGameStats(gameAccounts) {
     
     // Собираем все ID аккаунтов для быстрого поиска продаж
     const accountIds = gameAccounts.map(acc => acc.id);
-    const gameSales = sales.filter(sale => accountIds.includes(sale.accountId));
+    const gameSales = sales.filter(sale => accountIds.some((id) => sameId(id, sale.accountId)));
     
     stats.salesCount = gameSales.length;
     stats.totalRevenue = gameSales.reduce((sum, sale) => sum + sale.price, 0);
@@ -4164,30 +4179,33 @@ async function searchByLogin() {
     const accountIds = foundAccounts.map(acc => acc.id);
     
     try {
-        const db = firebaseSync ? firebaseSync.db : firebase.database();
-        const snapshot = await db.ref('sales').once('value');
-        
-        if (snapshot.exists()) {
-            const salesObj = snapshot.val();
-            const allSales = Object.values(salesObj || {});
-            const accountSales = allSales.filter(sale => accountIds.includes(sale.accountId));
-            
-            if (!managerSearchLive(seq)) return;
+        if (window.loadSalesOnDemand) {
+            await window.loadSalesOnDemand(foundAccounts[0] && foundAccounts[0].gameId, accountIds);
+        } else {
+            const db = firebaseSync ? firebaseSync.db : firebase.database();
+            const snapshot = await db.ref('sales').once('value');
+            const allSales = snapshot.exists() ? Object.values(snapshot.val() || {}) : [];
+            const accountSales = allSales.filter(sale => accountIds.some((id) => sameId(id, sale.accountId)));
             window.sales = accountSales;
             sales = accountSales;
-            
-            console.log(`✅ Загружено ${accountSales.length} продаж для аккаунтов`);
-        } else if (managerSearchLive(seq)) {
-            window.sales = [];
-            sales = [];
         }
     } catch (error) {
         console.error('❌ Ошибка загрузки продаж:', error);
-        if (!managerSearchLive(seq)) return;
+        window.__salesLoadError = 'Продажи не загрузились. Слоты не показываю, чтобы проданные не выглядели свободными.';
         window.sales = [];
         sales = [];
     }
     if (!managerSearchLive(seq)) return;
+    if (window.__salesLoadError && !sales.length) {
+        resultsContainer.innerHTML = `
+            <div style="text-align:center; padding:32px 20px; color:#b91c1c;">
+                <div style="font-size:2em; margin-bottom:10px;">⚠️</div>
+                <div style="font-weight:700;">${window.__salesLoadError}</div>
+            </div>`;
+        showNotification(window.__salesLoadError, 'error', 6000);
+        return;
+    }
+    if (window.__salesLoadError) showNotification(window.__salesLoadError, 'warning', 6000);
     
     const statsBtn = document.getElementById('showStatsBtn');
     if (statsBtn) statsBtn.style.display = 'none';
@@ -4399,11 +4417,12 @@ function displaySearchResults(accountsList, gameName, options = {}) {
     
     // Функция проверки, продана ли позиция
     function isPositionSold(accountId, positionType, positionIndex) {
-        return sales.some(sale => 
-            sale.accountId === accountId && 
-            sale.positionType === positionType && 
-            sale.positionIndex === positionIndex &&
-            !sale.isTransplanted
+        return sales.some(sale =>
+            sameId(sale.accountId, accountId) &&
+            sale.positionType === positionType &&
+            Number(sale.positionIndex) === Number(positionIndex) &&
+            !sale.isTransplanted &&
+            !sale.isFreeSale
         );
     }
     
@@ -10025,30 +10044,32 @@ async function searchByLoginDirect(loginSearch) {
     const accountIds = foundAccounts.map(acc => acc.id);
     
     try {
-        const db = firebaseSync ? firebaseSync.db : firebase.database();
-        const snapshot = await db.ref('sales').once('value');
-        if (!managerSearchLive(seq)) return;
-        
-        if (snapshot.exists()) {
-            const salesObj = snapshot.val();
-            const allSales = Object.values(salesObj || {});
-            const accountSales = allSales.filter(sale => accountIds.includes(sale.accountId));
-            
-            window.sales = accountSales;
-            sales = accountSales;
-            
-            console.log(`✅ Загружено ${accountSales.length} продаж для аккаунтов`);
+        if (window.loadSalesOnDemand) {
+            await window.loadSalesOnDemand(foundAccounts[0] && foundAccounts[0].gameId, accountIds);
         } else {
-            window.sales = [];
-            sales = [];
+            const db = firebaseSync ? firebaseSync.db : firebase.database();
+            const snapshot = await db.ref('sales').once('value');
+            const allSales = snapshot.exists() ? Object.values(snapshot.val() || {}) : [];
+            window.sales = allSales.filter(sale => accountIds.some((id) => sameId(id, sale.accountId)));
+            sales = window.sales;
         }
     } catch (error) {
         console.error('❌ Ошибка загрузки продаж:', error);
-        if (!managerSearchLive(seq)) return;
+        window.__salesLoadError = 'Продажи не загрузились. Слоты не показываю, чтобы проданные не выглядели свободными.';
         window.sales = [];
         sales = [];
     }
     if (!managerSearchLive(seq)) return;
+    if (window.__salesLoadError && !sales.length) {
+        resultsContainer.innerHTML = `
+            <div style="text-align:center; padding:32px 20px; color:#b91c1c;">
+                <div style="font-size:2em; margin-bottom:10px;">⚠️</div>
+                <div style="font-weight:700;">${window.__salesLoadError}</div>
+            </div>`;
+        showNotification(window.__salesLoadError, 'error', 6000);
+        return;
+    }
+    if (window.__salesLoadError) showNotification(window.__salesLoadError, 'warning', 6000);
     
     const statsBtn = document.getElementById('showStatsBtn');
     if (statsBtn) statsBtn.style.display = 'none';
