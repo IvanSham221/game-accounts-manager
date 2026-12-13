@@ -465,12 +465,13 @@ function renderProfitByGamesChart(salesData) {
     const gamesProfit = {};
     
     salesData.forEach(sale => {
-        const account = window.accounts.find(acc => acc.id === sale.accountId);
+        const account = window.accounts.find(acc => String(acc.id) === String(sale.accountId));
         if (account) {
-            const totalPositions = account.positions.p2_ps4 + account.positions.p3_ps4 + 
-                                  account.positions.p2_ps5 + account.positions.p3_ps5;
-            const costPerPosition = totalPositions > 0 ? (account.purchaseAmount || 0) / totalPositions : 0;
-            const profit = sale.price - costPerPosition;
+            const positions = account.positions || {};
+            const totalPositions = (Number(positions.p2_ps4) || 0) + (Number(positions.p3_ps4) || 0) +
+                                  (Number(positions.p2_ps5) || 0) + (Number(positions.p3_ps5) || 0);
+            const costPerPosition = totalPositions > 0 ? (Number(account.purchaseAmount) || 0) / totalPositions : 0;
+            const profit = (Number(sale.price) || 0) - costPerPosition;
             
             gamesProfit[sale.gameName] = (gamesProfit[sale.gameName] || 0) + profit;
         }
