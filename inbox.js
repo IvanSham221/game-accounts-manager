@@ -2333,7 +2333,7 @@
   const heardUnread = {};
   let inboxSoundReady = false;
   let inboxAudioCtx = null;
-  let inboxSoundAt = 0;
+  const inboxSoundAt = { incoming: 0, mine: 0 };
 
   function armInboxSound() {
     const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -2343,25 +2343,42 @@
     return inboxAudioCtx;
   }
 
-  function playInboxSound() {
-    const nowMs = Date.now();
-    if (nowMs - inboxSoundAt < 1500) return;
-    const ctx = armInboxSound();
-    if (!ctx || ctx.state !== 'running') return;
-    inboxSoundAt = nowMs;
-    const t = ctx.currentTime;
+  function playTone(ctx, start, freq, dur, peak) {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(784, t);
-    osc.frequency.exponentialRampToValueAtTime(1174, t + 0.09);
-    gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.exponentialRampToValueAtTime(0.09, t + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
+    osc.frequency.setValueAtTime(freq, start);
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(peak, start + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
     osc.connect(gain);
     gain.connect(ctx.destination);
-    osc.start(t);
-    osc.stop(t + 0.34);
+    osc.start(start);
+    osc.stop(start + dur + 0.02);
+  }
+
+  function playInboxSound(kind) {
+    const nowMs = Date.now();
+    if (nowMs - (inboxSoundAt[kind] || 0) < 1200) return;
+    const ctx = armInboxSound();
+    if (!ctx || ctx.state !== 'running') return;
+    inboxSoundAt[kind] = nowMs;
+    const t = ctx.currentTime;
+    if (kind === 'mine') {
+      playTone(ctx, t, 523, 0.16, 0.07);
+      playTone(ctx, t + 0.14, 659, 0.28, 0.08);
+      return;
+    }
+    playTone(ctx, t, 880, 0.1, 0.1);
+    playTone(ctx, t + 0.14, 880, 0.1, 0.1);
+    playTone(ctx, t + 0.28, 1174, 0.18, 0.1);
+  }
+
+  function inboxSoundKind(chat) {
+    const id = me().id;
+    if (chat.status === 'assigned' && inMyChats(chat, id) && !myHandoff(chat)) return 'mine';
+    if (chat.status === 'open' || myHandoff(chat) || helpForMe(chat)) return 'incoming';
+    return '';
   }
 
   function trackInboxChat(key, value, isNew) {
@@ -2372,7 +2389,9 @@
     state.chats[key] = chat;
     if (!inboxSoundReady || chat.lastDirection === 'out') return;
     const grew = isNew ? unread > 0 : unread > (Number(prev) || 0);
-    if (grew) playInboxSound();
+    if (!grew) return;
+    const kind = inboxSoundKind(chat);
+    if (kind) playInboxSound(kind);
   }
 
   function listenChats() {
