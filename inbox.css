@@ -2180,8 +2180,8 @@ body.dark-theme .inbox-chip-btn.is-on {
 }
 
 .inbox-messages {
-  padding: 10px 12px 12px;
-  gap: 6px;
+  padding: 14px 16px 16px;
+  gap: 0;
 }
 
 .inbox-msg {
@@ -2206,13 +2206,13 @@ body.dark-theme .inbox-chip-btn.is-on {
 }
 
 .inbox-msg-text {
-  font-size: 0.82rem;
-  line-height: 1.35;
+  font-size: 0.92rem;
+  line-height: 1.5;
 }
 
 .inbox-day {
-  padding: 2px 8px;
-  margin: 0;
+  padding: 4px 12px;
+  margin: 16px auto 12px;
 }
 
 .inbox-claim-bar {
@@ -2377,7 +2377,18 @@ body.inbox-resizing .inbox-shell {
 
 .inbox-msg.in,
 .inbox-msg.out {
-  max-width: min(560px, 88%);
+  max-width: min(480px, 78%);
+  margin-top: 14px;
+}
+
+.inbox-msg.is-cont {
+  margin-top: 5px;
+}
+
+.inbox-day + .inbox-msg,
+.inbox-history + .inbox-msg,
+.inbox-messages > .inbox-msg:first-child {
+  margin-top: 0;
 }
 
 .inbox-msg.in {
@@ -2397,14 +2408,23 @@ body.inbox-resizing .inbox-shell {
 .inbox-msg-card {
   background: var(--ib-panel-solid);
   border: 1px solid var(--ib-border);
-  border-radius: 4px 16px 16px 16px;
-  padding: 8px 12px;
+  border-radius: 16px;
+  padding: 10px 12px 11px;
 }
 
 .inbox-msg.out .inbox-msg-card {
   background: #e7f0ff;
   border-color: transparent;
-  border-radius: 16px 4px 16px 16px;
+  border-radius: 16px;
+}
+
+.inbox-msg.in.is-tail .inbox-msg-card,
+.inbox-msg.note.is-tail .inbox-msg-card {
+  border-radius: 16px 16px 16px 6px;
+}
+
+.inbox-msg.out.is-tail .inbox-msg-card {
+  border-radius: 16px 16px 6px 16px;
 }
 
 body.dark-theme .inbox-msg.out .inbox-msg-card,
@@ -2412,16 +2432,12 @@ body.dark-theme .inbox-msg.out .inbox-msg-card,
   background: #1a3358;
 }
 
-.inbox-msg.is-cont {
-  margin-top: -8px;
+.inbox-msg.is-cont .inbox-msg-avatar {
+  visibility: hidden;
 }
 
-.inbox-msg.is-cont .inbox-msg-avatar,
 .inbox-msg.is-cont .inbox-msg-head {
-  visibility: hidden;
-  height: 0;
-  margin: 0;
-  overflow: hidden;
+  display: none;
 }
 
 .inbox-msg.is-sending { opacity: 0.72; }
@@ -2481,3 +2497,18 @@ body.dark-theme .inbox-channel.is-tg,
 body.dark-theme .inbox-status.is-mine { background: #172554; color: #bfdbfe; }
 body.dark-theme .inbox-status.is-taken { background: #3b2a09; color: #fcd34d; }
 body.dark-theme .inbox-status.is-help { background: #3f1212; color: #fecaca; }
+
+@media (max-width: 860px) {
+  .inbox-messages {
+    padding: 12px 12px 14px;
+  }
+
+  .inbox-msg.in,
+  .inbox-msg.out {
+    max-width: 88%;
+  }
+
+  .inbox-msg-text {
+    font-size: 0.95rem;
+  }
+}
