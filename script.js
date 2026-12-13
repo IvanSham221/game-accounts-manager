@@ -1488,7 +1488,10 @@ async function saveToStorage(dataType, data) {
     // Обновляем глобальные переменные
     switch(dataType) {
         case 'games': games = data; break;
-        case 'accounts': accounts = data; break;
+        case 'accounts':
+            accounts = data;
+            rememberAccountsSnapshot(data);
+            break;
         case 'sales': sales = data; break;
     }
     
@@ -1818,8 +1821,9 @@ async function saveGameChanges() {
             const searchInput = document.getElementById('managerGameSearch');
             if (searchInput && searchInput.value.trim() === oldName) {
                 searchInput.value = newName;
-                setTimeout(() => searchByGame(), 500);
             }
+            const snap = capturePageScroll();
+            setTimeout(() => repaintAccountSurfaces(snap), 0);
         }
         
         showNotification(`Игра "${newName}" обновлена! Обновлено ${accountsUpdated} аккаунтов и ${salesUpdated} продаж.`, 'success');
@@ -1861,6 +1865,7 @@ function closeGameModal() {
 function displayGames() {
     const list = document.getElementById('gamesList');
     if (!list) return;
+    const snap = capturePageScroll();
     
     // Проверяем, есть ли активный поиск
     const searchInput = document.getElementById('searchGamesInput');
@@ -1893,6 +1898,7 @@ function displayGames() {
                 `}
             </div>
         `;
+        restorePageScroll(snap);
         return;
     }
     
@@ -2181,11 +2187,7 @@ function displayGames() {
             </div>
         `;
     }).join('');
-    
-    // Добавляем обработчики для поиска
-    if (searchInput) {
-        searchInput.addEventListener('input', searchGamesList);
-    }
+    restorePageScroll(snap);
 }
 // ============================================
 // ПЕРЕОПРЕДЕЛЕНИЕ ФУНКЦИИ С АВТОДОПОЛНЕНИЕМ
@@ -2306,7 +2308,7 @@ function renderGameStats(game, gameAccounts, gameSales) {
     const soldPositions = gameSales.length;
     const freePositions = totalPositions - soldPositions;
     
-    const totalRevenue = gameSales.reduce((sum, sale) => sum + sale.price, 0);
+    const totalRevenue = gameSales.reduce((sum, sale) => sum + (Number(sale.price) || 0), 0);
     const totalCost = gameAccounts.reduce((sum, acc) => sum + (acc.purchaseAmount || 0), 0);
     const totalProfit = totalRevenue - totalCost;
     
@@ -2551,19 +2553,9 @@ async function addAccount() {
         // ===== ЕСЛИ МЫ НА STRANICE MANAGER.HTML — ОБНОВЛЯЕМ РЕЗУЛЬТАТЫ ПОИСКА =====
         const currentPage = window.location.pathname.split('/').pop();
         if (currentPage === 'manager.html') {
-            const searchInput = document.getElementById('managerGameSearch');
-            if (searchInput && searchInput.value.trim()) {
-                // Обновляем глобальный массив аккаунтов
-                // Перезагружаем аккаунты из Firebase
-                await loadAccountsFromFirebase();
-                
-                // Обновляем результаты поиска
-                setTimeout(() => {
-                    if (typeof searchByGame === 'function') {
-                        searchByGame(true);
-                    }
-                }, 500);
-            }
+            const snap = capturePageScroll();
+            rememberAccountsSnapshot(accounts);
+            repaintAccountSurfaces(snap);
         }
         
         console.log(`📊 Всего аккаунтов в системе: ${accounts.length}`);
@@ -2722,11 +2714,167 @@ function clearAccountForm() {
 // ОТОБРАЖЕНИЕ АККАУНТОВ
 // ============================================
 
-function displayAccounts(accountsToShow = accounts) {
+function capturePageScroll() {
+    return {
+        x: window.scrollX || window.pageXOffset || 0,
+        y: window.scrollY || window.pageYOffset || 0
+    };
+}
+
+function restorePageScroll(snap) {
+    if (!snap) return;
+    const apply = () => window.scrollTo(snap.x, snap.y);
+    apply();
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(apply);
+}
+
+function rememberAccountsSnapshot(list) {
+    const snapshot = Array.isArray(list) ? list : accounts;
+    if (!Array.isArray(snapshot)) return;
+    window.accounts = snapshot;
+    if (window.firebaseSync) window.firebaseSync._accountsPromise = Promise.resolve(snapshot);
+    accountsRequest = Promise.resolve(snapshot);
+}
+
+function adoptLoadedAccounts(loadedAccounts) {
+    if (!Array.isArray(loadedAccounts)) return;
+    const localById = new Map((accounts || []).map((acc) => [String(acc.id), acc]));
+    const merged = loadedAccounts.map((remote) => {
+        const local = localById.get(String(remote.id));
+        if (!local) return remote;
+        const localStamp = Date.parse(local.lastModified || '') || 0;
+        const remoteStamp = Date.parse(remote.lastModified || '') || 0;
+        if (remoteStamp > localStamp) return remote;
+        return local;
+    });
+    const remoteIds = new Set(merged.map((acc) => String(acc.id)));
+    (accounts || []).forEach((local) => {
+        if (!remoteIds.has(String(local.id))) merged.push(local);
+    });
+    accounts = merged;
+    window.accounts = merged;
+}
+
+function accountPageFilterState() {
+    const gameEl = document.getElementById('filterGameId') || document.getElementById('filterGame');
+    const searchEl = document.getElementById('searchAccount');
+    return {
+        gameId: gameEl ? String(gameEl.value || '').trim() : '',
+        search: searchEl ? String(searchEl.value || '').trim().toLowerCase() : ''
+    };
+}
+
+function applyAccountPageFilters(source) {
+    const list = Array.isArray(source) ? source : [];
+    const { gameId, search } = accountPageFilterState();
+    let filtered = list;
+    if (gameId) {
+        filtered = filtered.filter((acc) => {
+            if (gameId === '0') return acc.gameId === 0 || acc.gameId === '0' || !acc.gameId;
+            return sameId(acc.gameId, gameId);
+        });
+    }
+    if (search) {
+        filtered = filtered.filter((acc) =>
+            String(acc.psnLogin || '').toLowerCase().includes(search) ||
+            String(acc.email || '').toLowerCase().includes(search)
+        );
+    }
+    return filtered;
+}
+
+function withAccountPositions(account) {
+    if (account && account.positions) return account;
+    return Object.assign({}, account, {
+        positions: { p2_ps4: 0, p3_ps4: 0, p2_ps5: 0, p3_ps5: 0 }
+    });
+}
+
+function repaintManagerResults(preservedScroll) {
+    const results = document.getElementById('searchResults');
+    if (!results || !window.location.pathname.includes('manager.html')) return;
+    const saved = window.lastPositionSearch;
+    const searchInput = document.getElementById('managerGameSearch');
+    const loginInput = document.getElementById('managerLogin');
+    const term = searchInput ? searchInput.value.trim() : '';
+    const loginTerm = loginInput ? loginInput.value.trim() : '';
+    let list = null;
+    let title = saved && saved.title ? saved.title : '';
+    let includeSold = !!(saved && saved.includeSold);
+
+    if (term) {
+        const matches = typeof matchingManagerGames === 'function'
+            ? matchingManagerGames(term.toLowerCase())
+            : [];
+        if (matches.length === 1) {
+            list = accounts.filter((acc) => sameId(acc.gameId, matches[0].id));
+            title = matches[0].name;
+            includeSold = false;
+        } else if (saved && saved.title) {
+            const picked = (games || []).find((game) =>
+                String(game.name || '').toLowerCase() === String(saved.title).toLowerCase()
+            );
+            if (picked) {
+                list = accounts.filter((acc) => sameId(acc.gameId, picked.id));
+                title = picked.name;
+                includeSold = false;
+            }
+        }
+        if (!list) {
+            const needle = term.toLowerCase();
+            const byLogin = (accounts || []).filter((acc) =>
+                String(acc.psnLogin || '').toLowerCase().includes(needle)
+            );
+            if (byLogin.length || String(title).indexOf('по логину') === 0) {
+                list = byLogin;
+                title = 'по логину "' + term + '"';
+                includeSold = true;
+            }
+        }
+    } else if (loginTerm) {
+        const needle = loginTerm.toLowerCase();
+        list = (accounts || []).filter((acc) =>
+            String(acc.psnLogin || '').toLowerCase().includes(needle)
+        );
+        title = 'по логину "' + loginTerm + '"';
+        includeSold = true;
+    } else if (saved && Array.isArray(saved.accounts)) {
+        list = saved.accounts
+            .map((acc) => (accounts || []).find((item) => sameId(item.id, acc.id)))
+            .filter(Boolean);
+    }
+
+    if (!list) return;
+    displaySearchResults(list, title, {
+        animate: false,
+        keepScroll: true,
+        includeSold: includeSold,
+        preservedScroll: preservedScroll
+    });
+}
+
+function repaintAccountSurfaces(preservedScroll) {
+    rememberAccountsSnapshot(accounts);
+    if (document.getElementById('accountsList')) displayAccounts(undefined, preservedScroll);
+    if (document.getElementById('freeAccountsList')) displayFreeAccounts(preservedScroll);
+    if (document.getElementById('searchResults')) repaintManagerResults(preservedScroll);
+}
+
+function displayAccounts(accountsToShow = accounts, preservedScroll) {
     const list = document.getElementById('accountsList');
-    
+    if (!list) return;
+
+    const snap = preservedScroll || capturePageScroll();
+    const hasFilterUi = document.getElementById('searchAccount')
+        || document.getElementById('filterGameId')
+        || document.getElementById('filterGame');
+    const source = hasFilterUi ? (accounts || []) : (accountsToShow || []);
+    accountsToShow = (hasFilterUi ? applyAccountPageFilters(source) : source)
+        .map(withAccountPositions);
+
     if (accountsToShow.length === 0) {
         list.innerHTML = '<div class="empty">Аккаунты не найдены</div>';
+        restorePageScroll(snap);
         return;
     }
     
@@ -2779,15 +2927,21 @@ function displayAccounts(accountsToShow = accounts) {
             </div>
         </div>
     `).join('');
+    restorePageScroll(snap);
 }
 
 // Свободные аккаунты
-function displayFreeAccounts() {
-    const freeAccounts = accounts.filter(acc => !acc.gameId || acc.gameId === 0);
+function displayFreeAccounts(preservedScroll) {
     const list = document.getElementById('freeAccountsList');
+    if (!list) return;
+    const snap = preservedScroll || capturePageScroll();
+    const freeAccounts = accounts
+        .filter(acc => !acc.gameId || acc.gameId === 0)
+        .map(withAccountPositions);
     
     if (freeAccounts.length === 0) {
         list.innerHTML = '<div class="empty">Нет свободных аккаунтов</div>';
+        restorePageScroll(snap);
         return;
     }
     
@@ -2841,6 +2995,7 @@ function displayFreeAccounts() {
             </div>
         </div>
     `).join('');
+    restorePageScroll(snap);
 }
 
 function refreshGamesPage() {
@@ -2940,23 +3095,8 @@ function startSyncChecker() {
 // ============================================
 
 function filterAccounts() {
-    const gameFilter = document.getElementById('filterGame').value;
-    const searchText = document.getElementById('searchAccount').value.toLowerCase();
-    
-    let filteredAccounts = accounts;
-    
-    if (gameFilter) {
-        filteredAccounts = filteredAccounts.filter(acc => acc.gameId === parseInt(gameFilter));
-    }
-    
-    if (searchText) {
-        filteredAccounts = filteredAccounts.filter(acc => 
-            acc.psnLogin.toLowerCase().includes(searchText) ||
-            (acc.email && acc.email.toLowerCase().includes(searchText))
-        );
-    }
-    
-    displayAccounts(filteredAccounts);
+    const filteredAccounts = applyAccountPageFilters(accounts);
+    displayAccounts();
     
     if (filteredAccounts.length === 0) {
         showNotification('Аккаунты не найдены', 'info');
@@ -2964,8 +3104,15 @@ function filterAccounts() {
 }
 
 function clearFilters() {
-    document.getElementById('filterGame').selectedIndex = 0;
-    document.getElementById('searchAccount').value = '';
+    const gameSearch = document.getElementById('accountGameSearch');
+    const gameId = document.getElementById('filterGameId') || document.getElementById('filterGame');
+    const search = document.getElementById('searchAccount');
+    if (gameSearch) gameSearch.value = '';
+    if (gameId) {
+        if (gameId.tagName === 'SELECT') gameId.selectedIndex = 0;
+        else gameId.value = '';
+    }
+    if (search) search.value = '';
     displayAccounts();
     showNotification('Фильтры сброшены', 'info');
 }
@@ -3184,16 +3331,8 @@ async function updateGameNameInAccounts(gameId, oldName, newName) {
         await saveToStorage('accounts', accounts);
         await saveToStorage('sales', sales);
         
-        // Обновляем отображение
-        if (window.location.pathname.includes('accounts.html')) {
-            displayAccounts();
-        }
-        if (window.location.pathname.includes('manager.html')) {
-            const searchInput = document.getElementById('managerGameSearch');
-            if (searchInput && searchInput.value.trim()) {
-                searchByGame();
-            }
-        }
+        const snap = capturePageScroll();
+        repaintAccountSurfaces(snap);
         if (window.location.pathname.includes('reports.html')) {
             setTimeout(() => generateReport(), 500);
         }
@@ -3269,6 +3408,7 @@ function toggleAccountDeactivation(accountId) {
             saveToStorage('accounts', accounts);
 
             paintDeactivation(accounts[accountIndex]);
+            repaintAccountSurfaces(capturePageScroll());
             showNotification('Аккаунт деактивирован', 'success');
         }
     } else {
@@ -3285,6 +3425,7 @@ function toggleAccountDeactivation(accountId) {
             saveToStorage('accounts', accounts);
             
             paintDeactivation(accounts[accountIndex]);
+            repaintAccountSurfaces(capturePageScroll());
             showNotification('Аккаунт активирован', 'success');
         }
     }
@@ -3310,6 +3451,7 @@ function updateDeactivationDate(accountId) {
     
     saveToStorage('accounts', accounts);
     paintDeactivation(accounts[accountIndex]);
+    repaintAccountSurfaces(capturePageScroll());
     showNotification('Дата деактивации обновлена', 'success');
 }
 
@@ -3349,12 +3491,12 @@ function deleteCommentFromEditModal(commentId, accountId) {
 }
 
 async function deleteAccountFromModal(accountId) {
-    const account = accounts.find(acc => acc.id === accountId);
+    const account = accounts.find(acc => sameId(acc.id, accountId));
     if (!account) return;
     
     if (confirm(`Удалить аккаунт "${account.psnLogin}"? Это действие нельзя отменить.`)) {
         // Удаляем из локального массива
-        accounts = accounts.filter(acc => acc.id !== accountId);
+        accounts = accounts.filter(acc => !sameId(acc.id, accountId));
         
         // Сохраняем в localStorage
         localStorage.setItem('accounts', JSON.stringify(accounts));
@@ -3369,17 +3511,9 @@ async function deleteAccountFromModal(accountId) {
             }
         }
         
+        const snap = capturePageScroll();
         closeAnyModal('editModal');
-        
-        // Обновляем отображение
-        if (window.location.pathname.includes('accounts.html')) {
-            displayAccounts();
-        } else if (window.location.pathname.includes('manager.html')) {
-            const searchInput = document.getElementById('managerGameSearch');
-            if (searchInput && searchInput.value.trim()) {
-                searchByGame();
-            }
-        }
+        repaintAccountSurfaces(snap);
         
         showNotification(`Аккаунт "${account.psnLogin}" удален`, 'info');
     }
@@ -3447,20 +3581,9 @@ async function saveAccountChanges() {
     
     await saveToStorage('accounts', accounts);
     
+    const snap = capturePageScroll();
     closeAnyModal('editModal');
-    
-    // Обновляем отображение на обеих страницах
-    if (window.location.pathname.includes('accounts.html')) {
-        displayAccounts();
-    } else if (window.location.pathname.includes('manager.html')) {
-        // Обновляем результаты поиска если что-то искали
-        const searchInput = document.getElementById('managerGameSearch');
-        if (searchInput && searchInput.value.trim()) {
-            searchByGame();
-        }
-    } else if (window.location.pathname.includes('free-accounts.html')) {
-        displayFreeAccounts();
-    }
+    repaintAccountSurfaces(snap);
     
     showNotification('Изменения сохранены и синхронизированы! ✅', 'success');
 }
@@ -3468,7 +3591,7 @@ async function saveAccountChanges() {
 async function deleteAccount(accountId) {
     console.log('🗑️ Удаление аккаунта:', accountId);
     
-    const account = accounts.find(acc => acc.id === accountId);
+    const account = accounts.find(acc => sameId(acc.id, accountId));
     if (!account) {
         showNotification('Аккаунт не найден', 'error');
         return;
@@ -3476,7 +3599,7 @@ async function deleteAccount(accountId) {
     
     if (confirm(`Удалить аккаунт "${account.psnLogin}"? Это действие нельзя отменить.`)) {
         // Удаляем из локального массива
-        accounts = accounts.filter(acc => acc.id !== accountId);
+        accounts = accounts.filter(acc => !sameId(acc.id, accountId));
         
         // Сохраняем в localStorage
         localStorage.setItem('accounts', JSON.stringify(accounts));
@@ -3492,10 +3615,7 @@ async function deleteAccount(accountId) {
             }
         }
         
-        // Обновляем отображение
-        if (typeof displayAccounts === 'function') {
-            displayAccounts();
-        }
+        repaintAccountSurfaces(capturePageScroll());
         
         showNotification(`Аккаунт "${account.psnLogin}" удален`, 'success');
     }
@@ -3571,13 +3691,9 @@ async function saveFreeAccountChanges() {
     };
     
     await saveToStorage('accounts', accounts);
+    const snap = capturePageScroll();
     closeFreeModal();
-    
-    if (window.location.pathname.includes('free-accounts.html')) {
-        displayFreeAccounts();
-    } else {
-        displayAccounts();
-    }
+    repaintAccountSurfaces(snap);
     
     showNotification(`Игра "${game.name}" успешно привязана к аккаунту!`, 'success');
 }
@@ -3679,7 +3795,8 @@ async function searchByGame(silent = false, quiet = false) {
     console.log(`✅ Найдена игра: "${foundGame.name}"`);
     
     const resultsContainer = document.getElementById('searchResults');
-    if (!quiet && resultsContainer) {
+    const keepVisible = !!(resultsContainer && resultsContainer.querySelector('.account-simple, .empty'));
+    if (!quiet && resultsContainer && !keepVisible) {
         resultsContainer.innerHTML = `
             <div style="text-align: center; padding: 40px; color: #64748b;">
                 <div style="font-size: 2em; margin-bottom: 15px;">⏳</div>
@@ -3693,10 +3810,7 @@ async function searchByGame(silent = false, quiet = false) {
         ? await window.loadAccountsOnDemand()
         : await loadAccountsFromFirebase();
     if (!managerSearchLive(seq)) return;
-    if (Array.isArray(loadedAccounts)) {
-        accounts = loadedAccounts;
-        window.accounts = loadedAccounts;
-    }
+    adoptLoadedAccounts(loadedAccounts);
     
     // ===== ЗАГРУЖАЕМ ПРОДАЖИ =====
     console.log(`📥 Загружаем свежие продажи для "${foundGame.name}"...`);
@@ -3764,7 +3878,7 @@ async function searchByGame(silent = false, quiet = false) {
     
     document.getElementById('statsSection').style.display = 'none';
     updateToggleButtonUI();
-    displaySearchResults(gameAccounts, foundGame.name, quiet ? { animate: false } : {});
+    displaySearchResults(gameAccounts, foundGame.name, (quiet || keepVisible) ? { animate: false, keepScroll: true } : {});
     
     if (searchInput.value.trim().toLowerCase() === searchLower) {
         searchInput.value = foundGame.name;
@@ -3897,7 +4011,7 @@ function calculateGameStats(gameAccounts) {
     const gameSales = sales.filter(sale => accountIds.some((id) => sameId(id, sale.accountId)));
     
     stats.salesCount = gameSales.length;
-    stats.totalRevenue = gameSales.reduce((sum, sale) => sum + sale.price, 0);
+    stats.totalRevenue = gameSales.reduce((sum, sale) => sum + (Number(sale.price) || 0), 0);
     stats.avgPrice = stats.salesCount > 0 ? stats.totalRevenue / stats.salesCount : 0;
     
     // Рассчитываем позиции
@@ -4142,22 +4256,22 @@ async function searchByLogin() {
     const seq = beginManagerSearch();
     
     const resultsContainer = document.getElementById('searchResults');
-    resultsContainer.innerHTML = `
-        <div style="text-align: center; padding: 40px; color: #64748b;">
-            <div style="font-size: 2em; margin-bottom: 15px;">⏳</div>
-            <div>Поиск аккаунта "${loginSearch}"...</div>
-        </div>
-    `;
+    const keepVisible = !!(resultsContainer && resultsContainer.querySelector('.account-simple, .empty'));
+    if (!keepVisible) {
+        resultsContainer.innerHTML = `
+            <div style="text-align: center; padding: 40px; color: #64748b;">
+                <div style="font-size: 2em; margin-bottom: 15px;">⏳</div>
+                <div>Поиск аккаунта "${loginSearch}"...</div>
+            </div>
+        `;
+    }
     
     // ===== ЗАГРУЖАЕМ АККАУНТЫ =====
     const loadedAccounts = window.loadAccountsOnDemand
         ? await window.loadAccountsOnDemand()
         : await loadAccountsFromFirebase();
     if (!managerSearchLive(seq)) return;
-    if (Array.isArray(loadedAccounts)) {
-        accounts = loadedAccounts;
-        window.accounts = loadedAccounts;
-    }
+    adoptLoadedAccounts(loadedAccounts);
     
     const foundAccounts = accounts.filter(acc =>
         String(acc.psnLogin || '').toLowerCase().includes(loginSearch)
@@ -4210,7 +4324,11 @@ async function searchByLogin() {
     const statsBtn = document.getElementById('showStatsBtn');
     if (statsBtn) statsBtn.style.display = 'none';
     document.getElementById('statsSection').style.display = 'none';
-    displaySearchResults(foundAccounts, `по логину "${loginSearch}"`, { includeSold: true });
+    displaySearchResults(foundAccounts, `по логину "${loginSearch}"`, {
+        includeSold: true,
+        animate: !keepVisible,
+        keepScroll: keepVisible
+    });
     updateToggleButtonUI();
 }
 
@@ -4388,9 +4506,13 @@ function displaySearchResults(accountsList, gameName, options = {}) {
     window.lastPositionSearch = {
         accounts: accountsList,
         title: gameName,
-        seq: window.__managerSearchSeq || 0
+        seq: window.__managerSearchSeq || 0,
+        includeSold: options.includeSold === true
     };
+    const keepScroll = options.keepScroll === true || options.animate === false;
+    const snap = keepScroll ? (options.preservedScroll || capturePageScroll()) : null;
     const resultsContainer = document.getElementById('searchResults');
+    if (!resultsContainer) return;
     const animateCards = options.animate !== false;
     if (resultsContainer) {
         resultsContainer.classList.toggle('no-card-anim', !animateCards);
@@ -4405,6 +4527,7 @@ function displaySearchResults(accountsList, gameName, options = {}) {
                 </h3>
             </div>
         `;
+        restorePageScroll(snap);
         return;
     }
     
@@ -4584,6 +4707,7 @@ function displaySearchResults(accountsList, gameName, options = {}) {
     
     resultsContainer.innerHTML = html;
     updateToggleButtonUI();
+    restorePageScroll(snap);
 }
 
 // ============================================
@@ -4602,8 +4726,9 @@ async function saveToStorageWithFirebase(dataType, data) {
         case 'games': 
             games = data; 
             break;
-        case 'accounts': 
-            accounts = data; 
+        case 'accounts':
+            accounts = data;
+            rememberAccountsSnapshot(data);
             break;
         case 'sales': 
             sales = data; 
@@ -4721,27 +4846,9 @@ async function refreshDataFromFirebase(dataType) {
                 
             case 'accounts':
                 accounts = freshData;
+                rememberAccountsSnapshot(accounts);
                 localStorage.setItem('accounts', JSON.stringify(accounts));
-                
-                // Обновляем UI аккаунтов
-                if (typeof displayAccounts === 'function' && 
-                    window.location.pathname.includes('accounts.html')) {
-                    displayAccounts();
-                }
-                
-                if (typeof displayFreeAccounts === 'function' && 
-                    window.location.pathname.includes('free-accounts.html')) {
-                    displayFreeAccounts();
-                }
-                
-                // Обновляем результаты поиска в менеджере
-                if (typeof displaySearchResults === 'function' && 
-                    window.location.pathname.includes('manager.html')) {
-                    const searchInput = document.getElementById('managerGameSearch');
-                    if (searchInput && searchInput.value.trim()) {
-                        searchByGame();
-                    }
-                }
+                repaintAccountSurfaces(capturePageScroll());
                 break;
                 
             case 'sales':
@@ -4872,20 +4979,9 @@ async function saveAccountChanges() {
         }
     }
     
+    const snap = capturePageScroll();
     closeAnyModal('editModal');
-    
-    // Обновляем отображение на обеих страницах
-    if (window.location.pathname.includes('accounts.html')) {
-        displayAccounts();
-    } else if (window.location.pathname.includes('manager.html')) {
-        // Обновляем результаты поиска если что-то искали
-        const searchInput = document.getElementById('managerGameSearch');
-        if (searchInput && searchInput.value.trim()) {
-            searchByGame();
-        }
-    } else if (window.location.pathname.includes('free-accounts.html')) {
-        displayFreeAccounts();
-    }
+    repaintAccountSurfaces(snap);
     
     showNotification('Изменения сохранены и синхронизированы! ✅', 'success');
 }
@@ -5685,10 +5781,8 @@ async function refreshAllSales() {
             }
             
             if (currentPage === 'manager.html') {
-                const searchInput = document.getElementById('managerGameSearch');
-                if (searchInput && searchInput.value.trim()) {
-                    setTimeout(() => searchByGame(), 300);
-                }
+                const snap = capturePageScroll();
+                setTimeout(() => repaintAccountSurfaces(snap), 0);
             }
             
             if (currentPage === 'workers-stats.html' && typeof generateWorkersStats === 'function') {
@@ -6783,9 +6877,7 @@ function finishPsnDeactivation(data) {
     if (editId && sameId(editId.value, data.accountId)) {
         openAccountEditModal(accounts[accountIndex].id);
     }
-    if (typeof displayAccounts === 'function' && document.getElementById('accountsList')) {
-        displayAccounts();
-    }
+    repaintAccountSurfaces(capturePageScroll());
     showNotification('Консоли деактивированы, дата обновлена', 'success');
 }
 
@@ -7376,17 +7468,12 @@ function updateCommission() {
 }
 
 function refreshSearchResultsAfterSaleUpdate() {
-    const searchInput = document.getElementById('managerGameSearch');
-    const loginInput = document.getElementById('managerLogin');
-    const results = document.getElementById('searchResults');
-    if (!searchInput && !loginInput && !results) return;
-
-    if (searchInput && searchInput.value.trim()) {
-        searchByGame();
-    } else if (loginInput && loginInput.value.trim()) {
-        searchByLogin();
-    } else if (results) {
-        results.innerHTML = '';
+    const snap = capturePageScroll();
+    if (document.getElementById('searchResults') || document.getElementById('accountsList') || document.getElementById('freeAccountsList')) {
+        repaintAccountSurfaces(snap);
+    }
+    if (document.getElementById('salesList') && typeof renderSalesPage === 'function') {
+        renderSalesPage(snap);
     }
 }
 
@@ -7889,15 +7976,17 @@ function onSalesFilterInput() {
     renderSalesPage();
 }
 
-function renderSalesPage() {
+function renderSalesPage(preservedScroll) {
     const root = document.getElementById('salesList');
     if (!root) return;
+    const snap = preservedScroll || capturePageScroll();
     if (!sales.length) {
         root.innerHTML = `
             <div style="text-align: center; padding: 40px; color: #64748b;">
                 <h3>Продаж пока нет</h3>
             </div>
         `;
+        restorePageScroll(snap);
         return;
     }
 
@@ -7922,6 +8011,7 @@ function renderSalesPage() {
             ${getSalesListHTML(filtered)}
         </div>
     `;
+    restorePageScroll(snap);
 }
 
 function showMoreReportSales() {
@@ -8793,7 +8883,7 @@ function calculateWorkersStatistics(workers, periodSales) {
             (worker.role === 'admin' && sale.soldBy === 'Ivan') // Для совместимости
         );
         
-        const revenue = workerSales.reduce((sum, sale) => sum + sale.price, 0);
+        const revenue = workerSales.reduce((sum, sale) => sum + (Number(sale.price) || 0), 0);
         const salesCount = workerSales.length;
         const avgCheck = salesCount > 0 ? revenue / salesCount : 0;
         
@@ -8813,7 +8903,7 @@ function calculateWorkersStatistics(workers, periodSales) {
                 };
             }
             gamesStats[sale.gameName].sales += 1;
-            gamesStats[sale.gameName].revenue += sale.price;
+            gamesStats[sale.gameName].revenue += Number(sale.price) || 0;
         });
         
         // Находим лучшую игру
@@ -10353,14 +10443,7 @@ function syncGameNamesInAccounts() {
     if (updated) {
         saveToStorage('accounts', accounts);
         console.log('🔄 Названия игр в аккаунтах обновлены');
-        
-        // Обновляем отображение если на странице менеджера
-        if (window.location.pathname.includes('manager.html')) {
-            const searchInput = document.getElementById('managerGameSearch');
-            if (searchInput && searchInput.value.trim()) {
-                searchByGame();
-            }
-        }
+        repaintAccountSurfaces(capturePageScroll());
     }
 }
 
@@ -10962,25 +11045,10 @@ async function saveAccountComment(accountId) {
     // Сохраняем в Firebase
     await saveToStorage('accounts', accounts);
     
-    // Закрываем модальное окно
+    const snap = capturePageScroll();
     const modal = document.getElementById('commentModal');
     if (modal) modal.remove();
-    
-    // Обновляем отображение
-    const searchInput = document.getElementById('managerGameSearch');
-    if (searchInput && searchInput.value.trim()) {
-        await searchByGame(true);
-    } else {
-        // Если нет поиска - просто перерисовываем результаты
-        const resultsContainer = document.getElementById('searchResults');
-        if (resultsContainer) {
-            // Перезапускаем текущий поиск
-            const loginInput = document.getElementById('managerLogin');
-            if (loginInput && loginInput.value.trim()) {
-                await searchByLogin();
-            }
-        }
-    }
+    repaintAccountSurfaces(snap);
     
     showNotification('✅ Комментарий сохранен', 'success');
 }
@@ -10998,19 +11066,8 @@ async function deleteAccountComment(accountId) {
     // Удаляем комментарий
     delete accounts[accountIndex].comment;
     
-    // Сохраняем в Firebase
     await saveToStorage('accounts', accounts);
-    
-    // Обновляем отображение
-    const searchInput = document.getElementById('managerGameSearch');
-    if (searchInput && searchInput.value.trim()) {
-        await searchByGame(true);
-    } else {
-        const loginInput = document.getElementById('managerLogin');
-        if (loginInput && loginInput.value.trim()) {
-            await searchByLogin();
-        }
-    }
+    repaintAccountSurfaces(capturePageScroll());
     
     showNotification('🗑️ Комментарий удален', 'info');
 }
