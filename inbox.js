@@ -735,7 +735,7 @@
       }
     }
 
-    const linkedSig = getLinkedAccountEntries(chat).map((entry) => String(entry.id)).join(',');
+    const linkedSig = linkedPanelSig(chat);
     if (state.accountPanelChat !== chat.id || state.accountPanelSig !== linkedSig) {
       state.accountPanelChat = chat.id;
       state.accountPanelSig = linkedSig;
@@ -743,20 +743,36 @@
     }
   }
 
+  function linkedPanelSig(chat) {
+    const ids = linkedAccountIds(chat).map(String).filter(Boolean).sort();
+    const idSet = new Set(ids);
+    const list = salesForSlotsSafe();
+    const marks = list
+      .filter((sale) => idSet.has(String(sale.accountId)) && !sale.isTransplanted && !sale.isFreeSale)
+      .map((sale) => `${sale.accountId}:${sale.positionType}:${sale.positionIndex}:${sale.id}`)
+      .sort();
+    return `${ids.join(',')}|${marks.join(';')}`;
+  }
+
+  function salesForSlotsSafe() {
+    if (typeof salesForSlots === 'function') return salesForSlots();
+    const local = (typeof sales !== 'undefined' && Array.isArray(sales)) ? sales : [];
+    const shared = Array.isArray(window.sales) ? window.sales : [];
+    return shared.length > local.length ? shared : (local.length ? local : shared);
+  }
+
   function accountsList() {
-    return (
-      (typeof accounts !== 'undefined' && Array.isArray(accounts) && accounts) ||
-      window.accounts ||
-      []
-    );
+    const local = (typeof accounts !== 'undefined' && Array.isArray(accounts)) ? accounts : [];
+    const shared = Array.isArray(window.accounts) ? window.accounts : [];
+    if (shared.length > local.length) return shared;
+    return local.length ? local : shared;
   }
 
   function gamesList() {
-    return (
-      (typeof games !== 'undefined' && Array.isArray(games) && games) ||
-      window.games ||
-      []
-    );
+    const local = (typeof games !== 'undefined' && Array.isArray(games)) ? games : [];
+    const shared = Array.isArray(window.games) ? window.games : [];
+    if (shared.length > local.length) return shared;
+    return local.length ? local : shared;
   }
 
   async function ensureAccountsLoaded() {
@@ -1296,10 +1312,43 @@
       </div>`;
   }
 
+  function linkedSalesKey(chat) {
+    return linkedAccountIds(chat).map(String).filter(Boolean).sort().join(',');
+  }
+
+  async function ensureLinkedSales(chat) {
+    const key = linkedSalesKey(chat);
+    if (!key) return;
+    if (state.linkedSalesKey === key) return;
+    const ids = new Set(key.split(','));
+    let picked = null;
+    if (firebase?.database) {
+      const snap = await firebase.database().ref('sales').once('value');
+      const all = snap.exists() ? Object.values(snap.val() || {}) : [];
+      picked = all.filter((sale) => ids.has(String(sale.accountId)));
+    }
+    if (!picked) return;
+    const current = salesForSlotsSafe();
+    const rest = current.filter((sale) => !ids.has(String(sale.accountId)));
+    const merged = rest.concat(picked);
+    window.sales = merged;
+    if (typeof sales !== 'undefined') sales = merged;
+    state.linkedSalesKey = key;
+  }
+
   function renderAccountPanel(chat) {
     if (!els.accountLinked || !els.accountSearchWrap) return;
 
     const linkedEntries = getLinkedAccountEntries(chat);
+    const salesKey = linkedSalesKey(chat);
+    if (salesKey && state.linkedSalesKey !== salesKey && state.linkedSalesChat !== `${chat?.id}|${salesKey}`) {
+      state.linkedSalesChat = `${chat?.id}|${salesKey}`;
+      ensureLinkedSales(chat).then(() => {
+        if (String(selectedChat()?.id || '') !== String(chat?.id || '')) return;
+        state.accountPanelSig = '';
+        renderAccountPanel(chat);
+      }).catch(() => {});
+    }
     els.accountSearchWrap.classList.remove('hidden');
 
     if (linkedEntries.length) {
@@ -3569,13 +3618,17 @@
   window.inboxRefreshAccountPanel = async function inboxRefreshAccountPanel() {
     const chat = selectedChat();
     if (!chat) return;
-    if (state.selectedGame?.id && typeof window.loadSalesOnDemand === 'function') {
-      try {
+    state.linkedSalesKey = '';
+    try {
+      await ensureLinkedSales(chat);
+      if (state.selectedGame?.id && typeof window.loadSalesOnDemand === 'function') {
         await window.loadSalesOnDemand(state.selectedGame.id, linkedAccountIds(chat));
         const hits = accountsList().filter((a) => idsEqual(a.gameId, state.selectedGame.id));
         state.accountHits = hits;
-      } catch (_) {}
-    }
+      }
+    } catch (_) {}
+    state.accountPanelSig = '';
+    renderAccountPanel(chat);
     renderInfo(chat);
   };
 
