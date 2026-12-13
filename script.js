@@ -4397,8 +4397,23 @@ function getPositionHold(accountId, positionType, positionIndex) {
     return null;
 }
 
+function salesForSlots() {
+    const local = (typeof sales !== 'undefined' && Array.isArray(sales)) ? sales : [];
+    const shared = Array.isArray(window.sales) ? window.sales : [];
+    if (!shared.length || shared === local) return local;
+    if (!local.length) return shared;
+    const map = new Map();
+    shared.forEach((sale) => {
+        if (sale && sale.id != null) map.set(String(sale.id), sale);
+    });
+    local.forEach((sale) => {
+        if (sale && sale.id != null) map.set(String(sale.id), sale);
+    });
+    return Array.from(map.values());
+}
+
 function positionSales(accountId, positionType, positionIndex) {
-    return sales.filter((sale) => sameId(sale.accountId, accountId)
+    return salesForSlots().filter((sale) => sameId(sale.accountId, accountId)
         && sale.positionType === positionType
         && Number(sale.positionIndex) === Number(positionIndex)
         && !sale.isTransplanted
