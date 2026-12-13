@@ -34,8 +34,18 @@
     mediaTried: {},
     composeImage: null,
     drafts: {},
-    pendingPaidTags: {}
+    pendingPaidTags: {},
+    outbox: {},
+    messagesHasMore: false,
+    messagesOldest: '',
+    messagesChatId: '',
+    messagesLoading: false,
+    feedSig: ''
   };
+
+  const MESSAGE_PAGE = 40;
+  const INFO_COMPACT = 280;
+  const INFO_WIDE = 540;
 
   const els = {
     shell: document.querySelector('.inbox-shell'),
@@ -339,7 +349,7 @@
     if (!src) return `<div class="${className}" aria-hidden="true">${letters}</div>`;
     return `<div class="${className} has-photo" data-initials="${letters}" aria-hidden="true"><img src="${escapeHtml(
       src
-    )}" alt="" referrerpolicy="no-referrer" /></div>`;
+    )}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" /></div>`;
   }
 
   const avatarAsked = new Set();
@@ -541,72 +551,126 @@
     return `ждёт ${Math.floor(hours / 24)} д`;
   }
 
+  function chatBadges(c) {
+    const channel = c?.channel === 'telegram' ? 'tg' : 'avito';
+    const channelLabel = c?.channel === 'telegram' ? 'TG' : 'Авито';
+    let status = 'queue';
+    let statusText = 'Очередь';
+    if (c?.status === 'closed') {
+      status = 'closed';
+      statusText = 'Архив';
+    } else if (helpForMe(c)) {
+      status = 'help';
+      statusText = 'Нужна помощь';
+    } else if (myHandoff(c)) {
+      status = 'handoff';
+      statusText = 'Вам';
+    } else if (c?.status === 'assigned' && inMyChats(c, me().id)) {
+      status = 'mine';
+      statusText = 'Мой';
+    } else if (c?.status === 'assigned') {
+      status = 'taken';
+      statusText = c.assigneeName || 'Занят';
+    }
+    return { channel, channelLabel, status, statusText };
+  }
+
+  function rowMarkup(c) {
+    const unreadCount = Number(c.unread) || 0;
+    const buyer = c.buyerName || 'Покупатель';
+    const title = c.itemTitle || buyer;
+    const handoff = myHandoff(c);
+    const waiting = Object.values(c.handoffs || {})
+      .filter((item) => item?.toName)
+      .map((item) => item.toName);
+    let sub =
+      c.itemTitle && c.itemTitle !== buyer
+        ? `${buyer}${c.itemPrice ? ` · ${c.itemPrice}` : ''}`
+        : c.itemPrice || '';
+    if (handoff) {
+      const kind = handoff.type === 'transfer' ? 'Передача' : 'Приглашение';
+      sub = `от ${handoff.fromName || 'менеджера'} · ${kind}${
+        handoff.comment ? ` · ${handoff.comment}` : ''
+      }`;
+    } else if (helpForMe(c)) {
+      sub = `Нет ответа 30 минут · ведёт ${c.assigneeName || 'менеджер'}`;
+    } else if (state.tab === 'mine' && waiting.length) {
+      sub = `${sub ? `${sub} · ` : ''}ждёт ${waiting.join(', ')}`;
+    }
+    const pinned = Boolean(pinStamp(c));
+    const pin =
+      state.tab === 'mine'
+        ? `<span class="inbox-pin${pinned ? ' is-on' : ''}" data-pin="${escapeHtml(
+            String(c.id)
+          )}" title="${pinned ? 'Открепить' : 'Закрепить'}" role="button"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M14 4v5l2 2v2h-3v7l-1 1-1-1v-7H8v-2l2-2V4h4z"/></svg></span>`
+        : '';
+    const wait = waitLabel(c);
+    const badge = chatBadges(c);
+    const when = formatListTime(c.updatedAt);
+    const unread = unreadCount > 0 ? `<span class="inbox-unread">${unreadCount}</span>` : '';
+    const className = `inbox-item${c.id === state.selectedId ? ' active' : ''}${
+      unreadCount > 0 ? ' has-unread' : ''
+    }${state.tab === 'mine' && pinned ? ' is-pinned' : ''}`;
+    const html = `
+      ${avatarBox('inbox-avatar', buyer, buyerAvatarSrc(c))}
+      <div class="inbox-item-body">
+        <div class="inbox-item-top">
+          <strong>${escapeHtml(title)}</strong>
+          <span>${pin}${unread}${
+            wait ? `<span class="inbox-wait" title="Клиент ждёт ответа">${escapeHtml(wait)}</span>` : ''
+          }${when ? `<span class="inbox-list-time">${escapeHtml(when)}</span>` : ''}</span>
+        </div>
+        <div class="inbox-item-badges">
+          <span class="inbox-channel is-${badge.channel}">${escapeHtml(badge.channelLabel)}</span>
+          <span class="inbox-status is-${badge.status}">${escapeHtml(badge.statusText)}</span>
+        </div>
+        ${sub ? `<div class="inbox-item-sub">${escapeHtml(sub)}</div>` : ''}
+        <div class="inbox-item-msg">${escapeHtml(previewText(c))}</div>
+      </div>`;
+    const sig = [className, title, sub, previewText(c), when, wait, unreadCount, badge.status, badge.channel, pinned, buyerAvatarSrc(c)].join('|');
+    return { className, html, sig };
+  }
+
   function renderList() {
     updateCounts();
-    const scroll = els.list ? els.list.scrollTop : 0;
+    const box = els.list;
+    if (!box) return;
     const list = filtered();
     if (!list.length) {
-      els.list.innerHTML = `<div class="inbox-empty-list">${
+      box.innerHTML = `<div class="inbox-empty-list">${
         state.query ? 'Ничего не найдено' : 'Пока пусто'
       }</div>`;
       return;
     }
-    els.list.innerHTML = list
-      .map((c) => {
-        const unreadCount = Number(c.unread) || 0;
-        const active = c.id === state.selectedId ? ' active' : '';
-        const unreadCls = unreadCount > 0 ? ' has-unread' : '';
-        const unread =
-          unreadCount > 0 ? `<span class="inbox-unread">${unreadCount}</span>` : '';
-        const when = formatListTime(c.updatedAt);
-        const buyer = c.buyerName || 'Покупатель';
-        const title = c.itemTitle || buyer;
-        const handoff = myHandoff(c);
-        const waiting = Object.values(c.handoffs || {})
-          .filter((item) => item?.toName)
-          .map((item) => item.toName);
-        let sub =
-          c.itemTitle && c.itemTitle !== buyer
-            ? `${buyer}${c.itemPrice ? ` · ${c.itemPrice}` : ''}`
-            : c.itemPrice || '';
-        if (handoff) {
-          const kind = handoff.type === 'transfer' ? 'Передача' : 'Приглашение';
-          sub = `от ${handoff.fromName || 'менеджера'} · ${kind}${
-            handoff.comment ? ` · ${handoff.comment}` : ''
-          }`;
-        } else if (helpForMe(c)) {
-          sub = `Нет ответа 30 минут · ведёт ${c.assigneeName || 'менеджер'}`;
-        } else if (state.tab === 'mine' && waiting.length) {
-          sub = `${sub ? `${sub} · ` : ''}ждёт ${waiting.join(', ')}`;
-        }
-        const pinned = Boolean(pinStamp(c));
-        const pin =
-          state.tab === 'mine'
-            ? `<span class="inbox-pin${pinned ? ' is-on' : ''}" data-pin="${escapeHtml(
-                String(c.id)
-              )}" title="${pinned ? 'Открепить' : 'Закрепить'}" role="button"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M14 4v5l2 2v2h-3v7l-1 1-1-1v-7H8v-2l2-2V4h4z"/></svg></span>`
-            : '';
-        const pinnedCls = state.tab === 'mine' && pinned ? ' is-pinned' : '';
-        const wait = waitLabel(c);
-        return `
-        <button type="button" class="inbox-item${active}${unreadCls}${pinnedCls}" data-id="${escapeHtml(c.id)}">
-          ${avatarBox('inbox-avatar', buyer, buyerAvatarSrc(c))}
-          <div class="inbox-item-body">
-            <div class="inbox-item-top">
-              <strong>${escapeHtml(title)}</strong>
-              <span>${pin}${unread}${
-                wait
-                  ? `<span class="inbox-wait" title="Клиент ждёт ответа">${escapeHtml(wait)}</span>`
-                  : ''
-              }${when ? `<span class="inbox-list-time">${escapeHtml(when)}</span>` : ''}</span>
-            </div>
-            ${sub ? `<div class="inbox-item-sub">${escapeHtml(sub)}</div>` : ''}
-            <div class="inbox-item-msg">${escapeHtml(previewText(c))}</div>
-          </div>
-        </button>`;
-      })
-      .join('');
-    if (els.list) els.list.scrollTop = scroll;
+    const placeholder = box.querySelector('.inbox-empty-list');
+    if (placeholder) placeholder.remove();
+    const have = new Map();
+    box.querySelectorAll(':scope > [data-id]').forEach((node) => have.set(node.dataset.id, node));
+    const keep = new Set();
+    let cursor = box.firstChild;
+    list.forEach((c) => {
+      const id = String(c.id);
+      keep.add(id);
+      const view = rowMarkup(c);
+      let node = have.get(id);
+      if (!node) {
+        node = document.createElement('button');
+        node.type = 'button';
+        node.dataset.id = id;
+        node.className = view.className;
+        node.innerHTML = view.html;
+        node.dataset.sig = view.sig;
+      } else if (node.dataset.sig !== view.sig) {
+        node.className = view.className;
+        node.innerHTML = view.html;
+        node.dataset.sig = view.sig;
+      }
+      if (node !== cursor) box.insertBefore(node, cursor);
+      cursor = node.nextSibling;
+    });
+    box.querySelectorAll(':scope > [data-id]').forEach((node) => {
+      if (!keep.has(node.dataset.id)) node.remove();
+    });
   }
 
   function renderInfo(chat) {
@@ -671,7 +735,12 @@
       }
     }
 
-    renderAccountPanel(chat);
+    const linkedSig = getLinkedAccountEntries(chat).map((entry) => String(entry.id)).join(',');
+    if (state.accountPanelChat !== chat.id || state.accountPanelSig !== linkedSig) {
+      state.accountPanelChat = chat.id;
+      state.accountPanelSig = linkedSig;
+      renderAccountPanel(chat);
+    }
   }
 
   function accountsList() {
@@ -1566,7 +1635,7 @@
   function buildTimeline(chat) {
     const buyer = chat.buyerName || 'Покупатель';
     const mgr = managerLabel(chat);
-    const msgs = Object.values(state.messages || {}).map((msg) => {
+    const msgs = Object.entries(state.messages || {}).map(([id, msg]) => {
       const aid = String(msg.authorId || '');
       const fromBuyer = /^\d+$/.test(aid) && aid !== '449045044';
       const direction = fromBuyer ? 'in' : messageDirection(msg);
@@ -1575,6 +1644,7 @@
         ? (fromBuyer ? buyer : storedAuthor || buyer)
         : storedAuthor || mgr;
       return {
+        id: `m:${id}`,
         kind: 'message',
         createdAt: msg.createdAt || '',
         direction,
@@ -1586,13 +1656,23 @@
         mediaFileId: msg.mediaFileId || ''
       };
     });
-    const notes = Object.values(state.notes || {}).map((note) => ({
+    const notes = Object.entries(state.notes || {}).map(([id, note]) => ({
+      id: `n:${id}`,
       kind: 'note',
       createdAt: note.createdAt || '',
       text: note.text || '',
       author: note.authorName || 'Менеджер'
     }));
-    return [...msgs, ...notes].sort((a, b) =>
+    const pending = (state.outbox[chat.id] || []).map((item) => ({
+      id: item.id,
+      kind: 'message',
+      createdAt: item.createdAt || '',
+      direction: 'out',
+      text: item.text || '',
+      author: me().name || mgr,
+      status: item.status || 'sending'
+    }));
+    return [...msgs, ...notes, ...pending].sort((a, b) =>
       String(a.createdAt || '').localeCompare(String(b.createdAt || ''))
     );
   }
@@ -1611,7 +1691,7 @@
     return item.mediaUrl || '';
   }
 
-  function messageBodyHtml(item) {
+  function messageBodyHtml(item, eager) {
     const text = String(item.text || '').trim();
     const placeholder = !text || text === '[сообщение без текста]';
     const src = mediaSrc(item);
@@ -1619,7 +1699,7 @@
     if (item.mediaKind === 'image' && src) {
       html += `<button type="button" class="inbox-photo-btn" data-photo="${escapeHtml(src)}"><img class="inbox-msg-photo" src="${escapeHtml(
         src
-      )}" alt="Фото" /></button>`;
+      )}" alt="Фото" loading="${eager ? 'eager' : 'lazy'}" decoding="async" /></button>`;
     } else if (item.mediaKind === 'voice' && src) {
       html += `<audio class="inbox-msg-voice" controls preload="none" src="${escapeHtml(src)}"></audio>`;
     } else if (item.mediaKind === 'image') {
@@ -1771,7 +1851,7 @@
                 ? `<a href="${escapeHtml(mUrl)}" target="_blank" rel="noopener">${escapeHtml(buyerName)}</a>`
                 : escapeHtml(buyerName)
             }</div>
-            <div class="inbox-meta-sub">${escapeHtml(channelBits.join(' · '))}</div>
+            <div class="inbox-meta-sub">${escapeHtml(channelBits.join(' · '))}<span class="inbox-status is-${chatBadges(chat).status}">${escapeHtml(chatBadges(chat).statusText)}</span></div>
           </div>
         </div>`;
     }
@@ -1826,35 +1906,187 @@
       state.composeMode = 'reply';
     }
 
-    const timeline = buildTimeline(chat);
-    const photo = buyerAvatarSrc(chat);
     requestBuyerAvatar(chat);
-    const signature = `${photo}|${timeline.length
-      ? `${timeline.length}|${timeline
-          .map((item) => `${item.text || ''}|${item.mediaKind || ''}|${item.voiceId || ''}|${item.mediaUrl || ''}|${item.mediaFileId || ''}`)
-          .join('~')}`
-      : '0'}`;
-    if (state.timelineSig === signature && state.timelineChatId === chat.id) return;
-    state.timelineSig = signature;
+    paintMessages(chat, { stick: !els.messages?.dataset.ready });
+  }
+
+  function absorbOutbox(chatId) {
+    const bag = state.outbox[chatId];
+    if (!bag || !bag.length) return;
+    const sent = new Set(
+      Object.values(state.messages || {})
+        .filter((msg) => messageDirection(msg) === 'out')
+        .map((msg) => String(msg.text || '').trim())
+    );
+    state.outbox[chatId] = bag.filter((item) => item.status === 'failed' || !sent.has(String(item.text || '').trim()));
+  }
+
+  function feedEntries(chat) {
+    const timeline = buildTimeline(chat);
+    const entries = [];
+    if (state.messagesHasMore && state.messagesChatId === chat.id) {
+      entries.push({ key: 'history', kind: 'history' });
+    }
+    if (!timeline.length) {
+      entries.push({ key: 'empty', kind: 'empty' });
+      return entries;
+    }
+    let lastDay = '';
+    let prev = null;
+    timeline.forEach((item, index) => {
+      const day = dayKey(item.createdAt);
+      if (day && day !== lastDay) {
+        lastDay = day;
+        entries.push({ key: `day:${day}`, kind: 'day', label: formatDayLabel(item.createdAt) });
+      }
+      entries.push({
+        key: item.id || `t:${index}:${item.createdAt}`,
+        kind: 'msg',
+        item,
+        cont: Boolean(sameBurst(prev, item)),
+        eager: index >= timeline.length - 3
+      });
+      prev = item;
+    });
+    return entries;
+  }
+
+  function fillFeedNode(node, entry, chat) {
+    if (entry.kind === 'day') {
+      node.className = 'inbox-day';
+      node.textContent = entry.label || '';
+      return;
+    }
+    if (entry.kind === 'history') {
+      node.className = 'inbox-history';
+      node.type = 'button';
+      node.textContent = state.messagesLoading ? 'Загрузка ранних сообщений…' : 'Ранние сообщения';
+      return;
+    }
+    if (entry.kind === 'empty') {
+      node.className = 'inbox-empty-list';
+      node.textContent = 'Сообщений пока нет';
+      return;
+    }
+    const item = entry.item;
+    const side = item.kind === 'note' ? 'note' : item.direction === 'out' ? 'out' : 'in';
+    node.className = `inbox-msg ${side}${entry.cont ? ' is-cont' : ''}${
+      item.status === 'sending' ? ' is-sending' : ''
+    }${item.status === 'failed' ? ' is-failed' : ''}`;
+    const photo = side === 'in' ? buyerAvatarSrc(chat) : '';
+    const head = item.kind === 'note' ? `${item.author} · комментарий` : item.author;
+    const status =
+      item.status === 'sending' ? 'отправляется' : item.status === 'failed' ? 'не ушло' : '';
+    const body = item.kind === 'note'
+      ? `<div class="inbox-msg-text">${escapeHtml(item.text)}</div>`
+      : messageBodyHtml(item, entry.eager);
+    node.innerHTML = `
+      ${avatarBox('inbox-msg-avatar', item.author, photo)}
+      <div class="inbox-msg-card">
+        <div class="inbox-msg-head">
+          <strong>${escapeHtml(head)}</strong>
+          <time>${escapeHtml(formatClock(item.createdAt))}</time>
+        </div>
+        ${body}
+        ${status ? `<div class="inbox-msg-status">${status}</div>` : ''}
+      </div>`;
+  }
+
+  function entrySig(entry) {
+    if (entry.kind === 'day') return entry.label || '';
+    if (entry.kind === 'history') return state.messagesLoading ? 'loading' : 'more';
+    if (entry.kind === 'empty') return 'empty';
+    const item = entry.item;
+    return [
+      item.text,
+      item.status || '',
+      item.mediaKind || '',
+      item.mediaUrl || '',
+      item.mediaFileId || '',
+      item.voiceId || '',
+      entry.cont ? '1' : '0',
+      formatClock(item.createdAt)
+    ].join('|');
+  }
+
+  function paintMessages(chat, opts) {
+    const box = els.messages;
+    if (!chat || !box) return;
+    opts = opts || {};
+    absorbOutbox(chat.id);
+    const entries = feedEntries(chat);
+    const sig = entries.map((entry) => `${entry.key}:${entrySig(entry)}`).join('~');
+    if (!opts.force && !opts.reset && state.feedSig === sig && state.timelineChatId === chat.id) return;
+    const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 140;
+    const prevHeight = box.scrollHeight;
+    const prevTop = box.scrollTop;
+    const have = new Map();
+    [...box.children].forEach((node) => {
+      if (node.dataset.key) have.set(node.dataset.key, node);
+    });
+    const keep = new Set();
+    let cursor = box.firstChild;
+    entries.forEach((entry) => {
+      keep.add(entry.key);
+      const piece = entrySig(entry);
+      let node = have.get(entry.key);
+      if (!node || node.dataset.sig !== piece) {
+        if (!node) {
+          node = document.createElement(entry.kind === 'history' ? 'button' : 'div');
+          node.dataset.key = entry.key;
+        }
+        fillFeedNode(node, entry, chat);
+        node.dataset.sig = piece;
+      }
+      if (node !== cursor) box.insertBefore(node, cursor);
+      cursor = node.nextSibling;
+    });
+    [...box.children].forEach((node) => {
+      if (node.dataset.key && !keep.has(node.dataset.key)) node.remove();
+    });
+    state.feedSig = sig;
     state.timelineChatId = chat.id;
+    if (opts.prepend) {
+      box.scrollTop = prevTop + (box.scrollHeight - prevHeight);
+    } else if (opts.reset || opts.stick || nearBottom || !box.dataset.ready) {
+      box.scrollTop = box.scrollHeight;
+      box.dataset.ready = '1';
+    }
+    if (state.animateNextThread === chat.id && entries.length) {
+      box.classList.remove('is-enter');
+      void box.offsetWidth;
+      box.classList.add('is-enter');
+      state.animateNextThread = '';
+    }
+  }
 
-    const nearBottom =
-      els.messages &&
-      els.messages.scrollHeight - els.messages.scrollTop - els.messages.clientHeight < 120;
-
-    if (els.messages) {
-      const enter = state.animateNextThread === chat.id && timeline.length > 0;
-      els.messages.classList.remove('is-enter');
-      els.messages.innerHTML = renderMessagesHtml(timeline, chat);
-      if (enter) {
-        void els.messages.offsetWidth;
-        els.messages.classList.add('is-enter');
-        state.animateNextThread = '';
-      }
-      if (nearBottom || !els.messages.dataset.ready) {
-        els.messages.scrollTop = els.messages.scrollHeight;
-        els.messages.dataset.ready = '1';
-      }
+  async function loadOlderMessages() {
+    const chatId = state.messagesChatId;
+    if (!chatId || !state.messagesHasMore || state.messagesLoading || !state.messagesOldest) return;
+    if (!firebase?.database) return;
+    state.messagesLoading = true;
+    paintMessages(selectedChat(), { force: true });
+    try {
+      const snap = await firebase
+        .database()
+        .ref(`inboxMessages/${chatId}`)
+        .orderByKey()
+        .endAt(state.messagesOldest)
+        .limitToLast(MESSAGE_PAGE + 1)
+        .once('value');
+      if (state.messagesChatId !== chatId) return;
+      const val = snap.val() || {};
+      const older = Object.keys(val).sort().filter((key) => key < state.messagesOldest);
+      older.forEach((key) => {
+        state.messages[key] = val[key];
+      });
+      if (older.length) state.messagesOldest = older[0];
+      state.messagesHasMore = older.length >= MESSAGE_PAGE;
+    } catch (_) {
+      state.messagesHasMore = false;
+    } finally {
+      state.messagesLoading = false;
+      if (state.messagesChatId === chatId) paintMessages(selectedChat(), { prepend: true, force: true });
     }
   }
 
@@ -1891,6 +2123,7 @@
     closeEmoji();
     state.selectedId = id;
     state.timelineSig = '';
+    state.feedSig = '';
     state.animateNextThread = id;
     closeHandoff();
     closeTagMenu();
@@ -1899,7 +2132,10 @@
     state.gameHits = [];
     if (els.accountSearch) els.accountSearch.value = '';
     hideGameDropdown();
-    if (els.messages) delete els.messages.dataset.ready;
+    if (els.messages) {
+      els.messages.innerHTML = '';
+      delete els.messages.dataset.ready;
+    }
     els.shell?.classList.remove('info-open');
     syncUrlWithChat(id);
     renderList();
@@ -1922,6 +2158,7 @@
     renderComposeImage();
     hideSuggest();
     state.timelineSig = '';
+    state.feedSig = '';
     syncUrlWithChat(null);
     els.shell?.classList.remove('info-open');
     if (state.unsubMessages) {
@@ -1964,15 +2201,41 @@
       state.unsubMessages = null;
     }
     state.messages = {};
+    state.messagesHasMore = false;
+    state.messagesOldest = '';
+    state.messagesChatId = chatId || '';
+    state.messagesLoading = false;
     if (!chatId || !firebase?.database) return;
-    const ref = firebase.database().ref(`inboxMessages/${chatId}`).orderByKey().limitToLast(200);
-    const handler = (snap) => {
-      state.messages = snap.val() || {};
-      renderThread();
-      refreshChatMedia(chatId);
+    const query = firebase.database().ref(`inboxMessages/${chatId}`).orderByKey().limitToLast(MESSAGE_PAGE);
+    let primed = false;
+    const onAdd = (snap) => {
+      if (state.messagesChatId !== chatId) return;
+      const isNew = !state.messages[snap.key];
+      state.messages[snap.key] = snap.val() || {};
+      if (!state.messagesOldest || String(snap.key) < state.messagesOldest) state.messagesOldest = String(snap.key);
+      if (!primed || !isNew) return;
+      paintMessages(selectedChat(), { stick: true, force: true });
     };
-    ref.on('value', handler);
-    state.unsubMessages = () => ref.off('value', handler);
+    const onChange = (snap) => {
+      if (state.messagesChatId !== chatId) return;
+      state.messages[snap.key] = snap.val() || {};
+      paintMessages(selectedChat(), { force: true });
+    };
+    query.on('child_added', onAdd);
+    query.on('child_changed', onChange);
+    query.once('value').then((snap) => {
+      if (state.messagesChatId !== chatId) return;
+      const count = typeof snap.numChildren === 'function' ? snap.numChildren() : 0;
+      state.messagesHasMore = count >= MESSAGE_PAGE;
+      primed = true;
+      paintMessages(selectedChat(), { stick: true, reset: true, force: true });
+      refreshChatMedia(chatId);
+    }).catch(() => {});
+    state.unsubMessages = () => {
+      query.off('child_added', onAdd);
+      query.off('child_changed', onChange);
+      state.messagesChatId = '';
+    };
   }
 
   function listenNotes(chatId) {
@@ -1987,7 +2250,8 @@
     const ref = firebase.database().ref(`inboxNotes/${chatId}`);
     const handler = (snap) => {
       state.notes = snap.val() || {};
-      renderThread();
+      const chat = selectedChat();
+      if (chat) paintMessages(chat, { stick: true, force: true });
     };
     ref.on('value', handler);
     state.unsubNotes = () => ref.off('value', handler);
@@ -2293,6 +2557,17 @@
     closeEmoji();
     try {
       els.btnComposeSend.disabled = true;
+      const pendingId = `local_${Date.now()}`;
+      if (state.composeMode !== 'note' && text && state.selectedId) {
+        if (!state.outbox[state.selectedId]) state.outbox[state.selectedId] = [];
+        state.outbox[state.selectedId].push({
+          id: pendingId,
+          text,
+          createdAt: new Date().toISOString(),
+          status: 'sending'
+        });
+        paintMessages(selectedChat(), { stick: true, force: true });
+      }
       if (state.composeMode === 'note') {
         if (image) {
           toast('Фото уходит клиенту из вкладки «Чат»', 'warning');
@@ -2344,6 +2619,11 @@
         autoGrowCompose();
       }
     } catch (e) {
+      const bag = state.outbox[state.selectedId] || [];
+      bag.forEach((item) => {
+        if (item.status === 'sending') item.status = 'failed';
+      });
+      paintMessages(selectedChat(), { force: true });
       const msg = String(e.message || 'Ошибка');
       toast(
         image && /404/.test(msg)
@@ -2568,9 +2848,16 @@
     renderList();
   });
 
+  let searchTimer = null;
   els.search?.addEventListener('input', () => {
-    state.query = els.search.value || '';
-    renderList();
+    const value = els.search.value || '';
+    clearTimeout(searchTimer);
+    const run = () => {
+      state.query = value;
+      renderList();
+    };
+    if (!value.trim()) run();
+    else searchTimer = setTimeout(run, 140);
   });
 
   els.back?.addEventListener('click', () => {
@@ -2583,6 +2870,19 @@
 
   els.toggleInfo?.addEventListener('click', () => {
     els.shell?.classList.toggle('info-open');
+  });
+
+  els.messages?.addEventListener('scroll', () => {
+    const box = els.messages;
+    if (!box || box.scrollTop >= 72) return;
+    const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 140;
+    if (!nearBottom) loadOlderMessages();
+  }, { passive: true });
+  els.messages?.addEventListener('click', (e) => {
+    if (e.target.closest?.('[data-key="history"]')) {
+      e.preventDefault();
+      loadOlderMessages();
+    }
   });
 
   els.list?.addEventListener('click', (e) => {
@@ -3290,7 +3590,63 @@
     renderList();
     renderThread();
     autoGrowCompose();
+    initInfoSplit();
     tryOpenPendingChat();
+  }
+
+  function infoWidthMax() {
+    return Math.max(INFO_COMPACT, Math.min(680, Math.round(window.innerWidth * 0.56)));
+  }
+
+  function applyInfoWidth(px, persist) {
+    const width = Math.max(240, Math.min(infoWidthMax(), Math.round(Number(px) || INFO_COMPACT)));
+    document.documentElement.style.setProperty('--inbox-info-w', `${width}px`);
+    els.shell?.classList.toggle('info-wide', width >= 420);
+    if (persist) {
+      try { localStorage.setItem('inboxInfoWidth', String(width)); } catch (_) {}
+    }
+    return width;
+  }
+
+  function initInfoSplit() {
+    let saved = INFO_COMPACT;
+    try { saved = Number(localStorage.getItem('inboxInfoWidth')) || INFO_COMPACT; } catch (_) {}
+    applyInfoWidth(saved, false);
+    const handle = document.getElementById('inboxSplit');
+    if (!handle || handle.dataset.ready) return;
+    handle.dataset.ready = '1';
+    let dragging = false;
+    const endDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      document.body.classList.remove('inbox-resizing');
+      const current = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--inbox-info-w'), 10);
+      applyInfoWidth(current, true);
+    };
+    handle.addEventListener('pointerdown', (event) => {
+      if (window.innerWidth <= 980) return;
+      dragging = true;
+      handle.setPointerCapture(event.pointerId);
+      document.body.classList.add('inbox-resizing');
+      event.preventDefault();
+    });
+    handle.addEventListener('pointermove', (event) => {
+      if (!dragging || !els.shell) return;
+      const bounds = els.shell.getBoundingClientRect();
+      applyInfoWidth(bounds.right - event.clientX, false);
+    });
+    handle.addEventListener('pointerup', endDrag);
+    handle.addEventListener('pointercancel', endDrag);
+    handle.addEventListener('dblclick', () => {
+      const current = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--inbox-info-w'), 10) || INFO_COMPACT;
+      els.shell?.classList.add('info-anim');
+      applyInfoWidth(current >= 420 ? INFO_COMPACT : Math.min(INFO_WIDE, infoWidthMax()), true);
+      setTimeout(() => els.shell?.classList.remove('info-anim'), 220);
+    });
+    window.addEventListener('resize', () => {
+      const current = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--inbox-info-w'), 10);
+      if (current) applyInfoWidth(current, false);
+    });
   }
 
   if (document.readyState === 'loading') {
