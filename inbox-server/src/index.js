@@ -450,7 +450,10 @@ app.get(`${BASE}/api/inbox/tg-file`, requireApiKey, async (req, res) => {
     const fileId = String(req.query.fileId || '').trim();
     if (!fileId) return res.status(400).end();
     const file = await telegram.getFileStream(fileId);
-    res.setHeader('Content-Type', file.contentType);
+    const type = file.contentType || 'application/octet-stream';
+    res.setHeader('Content-Type', type);
+    res.setHeader('Content-Disposition', 'inline');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'private, max-age=300');
     res.send(file.body);
   } catch (e) {

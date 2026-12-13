@@ -1617,9 +1617,9 @@
     const src = mediaSrc(item);
     let html = '';
     if (item.mediaKind === 'image' && src) {
-      html += `<a href="${escapeHtml(src)}" target="_blank" rel="noopener"><img class="inbox-msg-photo" src="${escapeHtml(
+      html += `<button type="button" class="inbox-photo-btn" data-photo="${escapeHtml(src)}"><img class="inbox-msg-photo" src="${escapeHtml(
         src
-      )}" alt="Фото" /></a>`;
+      )}" alt="Фото" /></button>`;
     } else if (item.mediaKind === 'voice' && src) {
       html += `<audio class="inbox-msg-voice" controls preload="none" src="${escapeHtml(src)}"></audio>`;
     } else if (item.mediaKind === 'image') {
@@ -1631,6 +1631,32 @@
     if (!html) html = `<div class="inbox-msg-text">${escapeHtml(text || '[сообщение без текста]')}</div>`;
     return html;
   }
+
+  function openInboxPhoto(src) {
+    let view = document.getElementById('inboxPhotoView');
+    if (!view) {
+      view = document.createElement('div');
+      view.id = 'inboxPhotoView';
+      view.className = 'inbox-photo-view hidden';
+      view.innerHTML = '<img alt="Фото" />';
+      view.addEventListener('click', () => view.classList.add('hidden'));
+      view.querySelector('img').addEventListener('click', (e) => e.stopPropagation());
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') view.classList.add('hidden');
+      });
+      document.body.appendChild(view);
+    }
+    view.querySelector('img').src = src;
+    view.classList.remove('hidden');
+  }
+
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest?.('[data-photo]');
+    if (!btn) return;
+    e.preventDefault();
+    const src = btn.getAttribute('data-photo');
+    if (src) openInboxPhoto(src);
+  });
 
   function sameBurst(prev, next) {
     if (!prev || !next || prev.kind !== next.kind) return false;

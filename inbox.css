@@ -909,13 +909,45 @@ body.dark-theme .inbox-chip-btn.is-on {
   font-weight: 500;
 }
 
+.inbox-photo-btn {
+  display: block;
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+
 .inbox-msg-photo {
   display: block;
   max-width: min(280px, 72vw);
   max-height: 320px;
-  margin-top: 6px;
   border-radius: 12px;
   object-fit: cover;
+}
+
+.inbox-photo-view {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(15, 23, 42, 0.78);
+  cursor: zoom-out;
+}
+
+.inbox-photo-view.hidden {
+  display: none;
+}
+
+.inbox-photo-view img {
+  max-width: min(960px, 100%);
+  max-height: 100%;
+  border-radius: 12px;
+  object-fit: contain;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
 }
 
 .inbox-msg-voice {

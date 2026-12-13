@@ -71,14 +71,37 @@ async function getProfilePhotoFileId(userId) {
   return sizes[sizes.length - 1].file_id || '';
 }
 
+function sniffFileType(filePath, body, headerType) {
+  const header = String(headerType || '').split(';')[0].trim().toLowerCase();
+  const path = String(filePath || '').toLowerCase();
+  if (body.length >= 3 && body[0] === 0xff && body[1] === 0xd8 && body[2] === 0xff) return 'image/jpeg';
+  if (body.length >= 8 && body[0] === 0x89 && body[1] === 0x50 && body[2] === 0x4e && body[3] === 0x47) return 'image/png';
+  if (body.length >= 6 && (body.slice(0, 6).toString() === 'GIF87a' || body.slice(0, 6).toString() === 'GIF89a')) {
+    return 'image/gif';
+  }
+  if (body.length >= 12 && body.slice(0, 4).toString() === 'RIFF' && body.slice(8, 12).toString() === 'WEBP') {
+    return 'image/webp';
+  }
+  if (body.length >= 4 && body.slice(0, 4).toString() === 'OggS') return 'audio/ogg';
+  if (path.endsWith('.jpg') || path.endsWith('.jpeg')) return 'image/jpeg';
+  if (path.endsWith('.png')) return 'image/png';
+  if (path.endsWith('.gif')) return 'image/gif';
+  if (path.endsWith('.webp')) return 'image/webp';
+  if (path.endsWith('.ogg') || path.endsWith('.oga')) return 'audio/ogg';
+  if (path.endsWith('.mp3')) return 'audio/mpeg';
+  if (header && header !== 'application/octet-stream') return header;
+  return 'application/octet-stream';
+}
+
 async function getFileStream(fileId) {
   const file = await callTelegram('getFile', { file_id: fileId });
   if (!file?.file_path) throw new Error('Файл Telegram не найден');
   const res = await fetch(`https://api.telegram.org/file/bot${botToken()}/${file.file_path}`);
   if (!res.ok) throw new Error('Не удалось скачать файл Telegram');
+  const body = Buffer.from(await res.arrayBuffer());
   return {
-    contentType: res.headers.get('content-type') || 'application/octet-stream',
-    body: Buffer.from(await res.arrayBuffer())
+    contentType: sniffFileType(file.file_path, body, res.headers.get('content-type')),
+    body
   };
 }
 
@@ -96,6 +119,13 @@ function parseUpdate(update) {
   if (Array.isArray(message.photo) && message.photo.length) {
     mediaKind = 'image';
     mediaFileId = message.photo[message.photo.length - 1].file_id || '';
+  } else if (message.document?.file_id) {
+    const mime = String(message.document.mime_type || '').toLowerCase();
+    const name = String(message.document.file_name || '').toLowerCase();
+    if (mime.startsWith('image/') || /\.(jpe?g|png|gif|webp|heic|bmp)$/.test(name)) {
+      mediaKind = 'image';
+      mediaFileId = message.document.file_id;
+    }
   } else if (message.voice?.file_id || message.audio?.file_id || message.video_note?.file_id) {
     mediaKind = 'voice';
     mediaFileId = message.voice?.file_id || message.audio?.file_id || message.video_note?.file_id;
