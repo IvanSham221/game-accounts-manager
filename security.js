@@ -43,7 +43,16 @@ const SecurityManager = {
             return { success: false, error: 'Обновите страницу и попробуйте ещё раз' };
         }
         const gate = await this.staffGatePassword(login, password);
-        const signed = await this.signInStaffGate(email, gate);
+        let signed = await this.signInStaffGate(email, gate);
+        if (!signed.ok && signed.wrongPassword && password !== gate) {
+            const legacy = await this.signInStaffGate(email, password);
+            if (legacy.ok) {
+                try { await firebase.auth().currentUser.updatePassword(gate); } catch (error) {}
+                signed = { ok: true };
+            } else if (!legacy.retry) {
+                return { success: false, error: legacy.error };
+            }
+        }
         if (!signed.ok && !signed.retry) return { success: false, error: signed.error };
         if (!signed.ok) {
             let created;
@@ -61,7 +70,17 @@ const SecurityManager = {
                 return { success: false, error: (created && created.error) || 'Неверный логин или пароль' };
             }
             const again = await this.signInStaffGate(email, gate);
-            if (!again.ok) return { success: false, error: again.error || 'Неверный логин или пароль' };
+            if (!again.ok && again.wrongPassword && password !== gate) {
+                const legacyAgain = await this.signInStaffGate(email, password);
+                if (legacyAgain.ok) {
+                    try { await firebase.auth().currentUser.updatePassword(gate); } catch (error) {}
+                    signed = { ok: true };
+                } else {
+                    return { success: false, error: legacyAgain.error || again.error || 'Неверный логин или пароль' };
+                }
+            } else if (!again.ok) {
+                return { success: false, error: again.error || 'Неверный логин или пароль' };
+            }
         }
         let row = null;
         try {
@@ -107,8 +126,11 @@ const SecurityManager = {
             if (code === 'auth/network-request-failed') {
                 return { ok: false, error: 'Нет связи с Firebase. Проверьте интернет' };
             }
-            if (code === 'auth/user-not-found' || code === 'auth/wrong-password' || code === 'auth/invalid-credential' || code === 'auth/invalid-login-credentials') {
-                return { ok: false, retry: true };
+            if (code === 'auth/user-not-found') {
+                return { ok: false, retry: true, notFound: true };
+            }
+            if (code === 'auth/wrong-password' || code === 'auth/invalid-credential' || code === 'auth/invalid-login-credentials') {
+                return { ok: false, retry: true, wrongPassword: true };
             }
             return { ok: false, error: 'Неверный логин или пароль' };
         }
@@ -120,10 +142,14 @@ const SecurityManager = {
         if (!nextPassword || nextPassword.length < 6) {
             return { ok: false, error: 'Минимум 6 символов' };
         }
-        await user.updatePassword(nextPassword);
-        const login = (user.email || '').split('@')[0];
+        const login = (user.email || '').split('@')[0].toLowerCase();
+        const gate = await this.staffGatePassword(login, nextPassword);
+        await user.updatePassword(gate);
         if (login) {
-            await firebase.database().ref('workers/' + login).update({ mustChangePassword: false });
+            await firebase.database().ref('workers/' + login).update({
+                mustChangePassword: false,
+                password: this.hashPassword(nextPassword)
+            });
         }
         return { ok: true };
     },
@@ -391,7 +417,8 @@ const SecurityManager = {
                     if (!workers.length) {
                         return true;
                     }
-                    const worker = workers.find(w => w.username === user.username);
+                    const wanted = String(user.username || '').trim().toLowerCase();
+                    const worker = workers.find(w => String(w && w.username || '').trim().toLowerCase() === wanted);
                     
                     if (!worker || worker.active === false) {
                         console.log('👷 Работник не найден или деактивирован');
@@ -614,7 +641,7 @@ const SecurityManager = {
         if (this.__credentialWatch) return;
         const session = this.readSession();
         if (!session || this.builtInAdmin(session) || !session.username) return;
-        const username = session.username;
+        const username = String(session.username || '').trim().toLowerCase();
         const attach = () => {
             if (!window.firebase || !firebase.database) return false;
             this.__credentialWatch = true;
